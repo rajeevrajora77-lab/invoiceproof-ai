@@ -1,10 +1,28 @@
-# InvoiceProof AI
-### Transaction Evidence Intelligence for Indian MSMEs
+<p align="center">
+  <a href="https://rajora.live/">
+    <strong>RAJORA AI</strong>
+  </a>
+  <br />
+  <em>Intelligence, engineered for the real world.</em>
+  <br /><br />
+  <a href="https://rajora.live/"><img src="https://img.shields.io/badge/RAJORA_AI-Official_Website-0B1F3A?style=for-the-badge" alt="Rajora AI Official Website" /></a>
+  <a href="https://tools.guide.rajora.live/"><img src="https://img.shields.io/badge/RAJORA_AI-Tool_Guide-0E8F85?style=for-the-badge" alt="Rajora AI Tool Guide" /></a>
+</p>
+
+<h1 align="center">InvoiceProof AI</h1>
+<h3 align="center">Transaction Evidence Intelligence for Indian MSMEs</h3>
 
 <p align="center">
   <strong>Turn scattered transaction documents into one structured, traceable evidence dossier.</strong>
   <br />
-  Built by <strong>Rajora AI</strong>
+  A product initiative by <a href="https://rajora.live/"><strong>Rajora AI</strong></a>
+</p>
+
+<p align="center">
+  <a href="https://rajora.live/">Company Website</a> •
+  <a href="https://tools.guide.rajora.live/">AI & Developer Tools</a> •
+  <a href="https://github.com/rajeevrajora77-lab">GitHub</a> •
+  <a href="mailto:hello@rajora.live">Contact Rajora AI</a>
 </p>
 
 ---
@@ -202,7 +220,16 @@ InvoiceProof AI is an organisational and evidence-review aid. It does not provid
 
 ## About Rajora AI
 
-**Rajora AI** builds practical AI products and infrastructure focused on real-world workflows.
+**Rajora AI** is an AI-first technology company building practical AI products, agentic workflows and digital infrastructure for real-world use cases.
+
+**Official Rajora AI links:**
+
+- **Company website and product ecosystem:** [https://rajora.live](https://rajora.live)
+- **Rajora AI Tool Guide:** [https://tools.guide.rajora.live](https://tools.guide.rajora.live)
+- **GitHub organisation / developer profile:** [https://github.com/rajeevrajora77-lab](https://github.com/rajeevrajora77-lab)
+- **Email:** [hello@rajora.live](mailto:hello@rajora.live)
+
+Visit the [Rajora AI website](https://rajora.live) to explore the company's current products, platforms and projects.
 
 **Prepared by:** Er. Rajeev Rajora  
 **Role:** Founder & AI Infrastructure Architect, Rajora AI
@@ -210,6 +237,10 @@ InvoiceProof AI is an organisational and evidence-review aid. It does not provid
 ---
 
 <p align="center">
-  <strong>RAJORA AI</strong><br />
-  <em>Build something that solves a real business problem.</em>
+  <a href="https://rajora.live/"><strong>RAJORA AI</strong></a><br />
+  <em>Intelligence, engineered for the real world.</em><br />
+  <sub>Build something that solves a real business problem.</sub><br /><br />
+  <a href="https://rajora.live/">Website</a> •
+  <a href="https://tools.guide.rajora.live/">Tool Guide</a> •
+  <a href="mailto:hello@rajora.live">Contact</a>
 </p>
