@@ -88,6 +88,7 @@ calls a real AI service.
 | `app/ai/` | AI service adapter and one prompt for each kind of document |
 | `app/validation/` | Parsing, arithmetic, review and matching rules, without AI |
 | `app/storage/` | Private file storage |
+| `app/export/` | Layout and fonts of the Evidence Pack PDF |
 | `app/services/` | Business rules and audit trail |
 
 ## Choices the design documents left open
@@ -212,9 +213,30 @@ calls a real AI service.
   a field or the transaction type changes.
 - Results from before payments were checked are shown as out of date. Run the checks again.
 
+### Evidence Pack (API-033 and API-034)
+
+- PDF library: ReportLab, because it needs no system libraries on Windows. The DejaVu Sans fonts are in
+  `app/export/fonts/`, because the built-in fonts have no rupee sign.
+- `POST /transactions/{id}/evidence-pack` works in every status, also when archived. The first page
+  says how many problems are open, whether the checks are out of date, and how many values nobody
+  reviewed. While a document is being extracted it answers `409 EXTRACTION_IN_PROGRESS`.
+- `ready_for_export` does not mean paid or reviewed. The amount still due is printed, or "Not known".
+- Each export is a new private file. The new collection `evidence_packs` records it, and
+  `GET .../evidence-pack/download` returns the newest one after checking its SHA-256.
+- `audit_logs` gets `evidence_pack_exported` and `evidence_pack_downloaded`. An export whose audit
+  entry fails is removed again.
+- The full payment reference (UTR) is printed, so share the PDF with care.
+- The AI's confidence is left out, because it is not a safety signal.
+
 ## Known limitations
 
-- PDF export is not built yet.
+- The Evidence Pack prints Latin letters only. Names in Indian scripts appear as empty boxes, and the
+  PDF says so. The original files are not affected.
+- The organisation's profile cannot be edited yet, so the Evidence Pack shows no GSTIN or address for
+  it. The seller and buyer that the invoice names are in a row of their own, with a warning when a
+  name differs.
+- The timeline is only in the Evidence Pack. `GET /transactions/{id}/timeline` (API-031) and its
+  screen are not built yet. Contracts and acceptance records have no date in it.
 - Payments are read from their proofs each time. The `payment_entries` collection of the database
   design is not used, and a payment cannot be typed in without a proof.
 - The payer and payee of a payment are not compared, and one payment for several invoices cannot be

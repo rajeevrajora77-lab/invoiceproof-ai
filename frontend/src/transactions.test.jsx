@@ -141,6 +141,7 @@ test('changing a category saves it', async () => {
   open('/transactions/t1')
   const select = await screen.findByLabelText('Category of po.pdf')
   expect(screen.getByText(/Possible duplicate/)).toBeTruthy()
+  routes['GET /transactions/t1/documents'] = [200, [{ ...DOCUMENT, category: 'invoice' }]]
   fireEvent.change(select, { target: { value: 'invoice' } })
   await waitFor(() => expect(select.value).toBe('invoice'))
   expect(JSON.parse(sent('PATCH')[0][1].body)).toEqual({ category: 'invoice' })
@@ -741,4 +742,52 @@ test('a payment proof can be extracted and shows its own fields', async () => {
   expect(rowOf('Amount paid').textContent).toContain('₹58,000.00')
   expect(rowOf('UTR or reference number').textContent).toContain('ABCDN52026121500')
   expect(screen.queryByRole('rowheader', { name: 'Line items' })).toBeNull()
+})
+
+const EXPORT = 'Export Evidence Pack (PDF)'
+const PACK = { filename: 'evidence-pack-INV-104.pdf' }
+
+test('one click creates the Evidence Pack and downloads it', async () => {
+  URL.createObjectURL = vi.fn(() => 'blob:pack')
+  URL.revokeObjectURL = vi.fn()
+  const saved = []
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+    saved.push([this.href, this.download])
+  })
+  routes['GET /transactions/t1'] = [200, { ...TRANSACTION, status: 'ready_for_export' }]
+  routes['POST /transactions/t1/evidence-pack'] = [200, PACK]
+  routes['GET /transactions/t1/evidence-pack/download'] = [200, {}]
+  open('/transactions/t1')
+  fireEvent.click(await screen.findByRole('button', { name: EXPORT }))
+  expect(await screen.findByText('evidence-pack-INV-104.pdf was downloaded.')).toBeTruthy()
+  expect(saved).toEqual([['blob:pack', 'evidence-pack-INV-104.pdf']])
+  expect(screen.queryByText(/PDF will/)).toBeNull()
+  click.mockRestore()
+})
+
+test('a failed export explains itself and can be tried again', async () => {
+  routes['POST /transactions/t1/evidence-pack'] = [
+    500,
+    { error: { code: 'EXPORT_FAILED', message: 'The Evidence Pack could not be created.' } },
+  ]
+  open('/transactions/t1')
+  fireEvent.click(await screen.findByRole('button', { name: EXPORT }))
+  expect((await screen.findByRole('alert')).textContent).toContain('could not be created')
+  expect(screen.getByRole('button', { name: EXPORT }).disabled).toBe(false)
+  expect(sent('GET').some(([url]) => url.endsWith('/evidence-pack/download'))).toBe(false)
+})
+
+test('the export warns about an unfinished review but stays possible', async () => {
+  const detail = { ...TRANSACTION, status: 'discrepancies_open', open_discrepancies: 2 }
+  routes['GET /transactions/t1'] = [200, detail]
+  open('/transactions/t1')
+  expect(await screen.findByText('Open problems: 2. The PDF will list them.')).toBeTruthy()
+  expect(screen.getByRole('button', { name: EXPORT }).disabled).toBe(false)
+  cleanup()
+
+  routes['GET /transactions/t1'] = [200, { ...TRANSACTION, status: 'in_review' }]
+  routes['GET /transactions/t1/documents'] = [200, [{ ...DOCUMENT, processing_status: 'processing' }]]
+  open('/transactions/t1')
+  expect(await screen.findByText(/The review is not finished/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: EXPORT }).disabled).toBe(true)
 })

@@ -53,6 +53,10 @@ class TenantRepository:
             return_document=ReturnDocument.AFTER,
         )
 
+    def delete(self, organisation_id: ObjectId, record_id: ObjectId) -> None:
+        """Only for undoing an insert whose next step failed."""
+        self._collection.delete_one({"_id": record_id, "organisation_id": organisation_id})
+
     def count_by(
         self, organisation_id: ObjectId, field: str, filters: dict[str, Any]
     ) -> dict[Any, int]:

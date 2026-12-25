@@ -119,7 +119,7 @@ def get_summary(db: Database, organisation_id: ObjectId, transaction_id: str) ->
 
 def _document(document: dict, fields: list[dict]) -> Document:
     category = document["category"]
-    problem = _problem(document)
+    problem = problem_with(document)
     names = KINDS[category].rules.field_names if category in KINDS and not problem else []
     # Pages that could not be read may hold more rows or another total.
     is_partial = bool(document["processing_error"])
@@ -137,7 +137,7 @@ def _document(document: dict, fields: list[dict]) -> Document:
     )
 
 
-def _problem(document: dict) -> str | None:
+def problem_with(document: dict) -> str | None:
     if document["category"] not in KINDS:
         return None
     name = document["original_filename"]

@@ -7,8 +7,10 @@ import DocumentTable from '../components/documents/DocumentTable'
 import DocumentViewer from '../components/documents/DocumentViewer'
 import ExtractedFields from '../components/documents/ExtractedFields'
 import UploadForm from '../components/documents/UploadForm'
+import ExportButton from '../components/export/ExportButton'
 import ChecksSection from '../components/matching/ChecksSection'
 import { useAuth } from '../context/AuthContext'
+import { saveFile, temporaryUrl } from '../download'
 import { formatMoney, TRANSACTION_TYPES } from '../format'
 
 const POLL_MILLISECONDS = 2000
@@ -77,30 +79,23 @@ export default function TransactionPage() {
 
   async function changeCategory({ id }, category) {
     try {
-      const updated = await request(`/documents/${id}/classification`, {
-        method: 'PATCH',
-        body: { category },
-      })
-      setDocuments((current) => current.map((item) => (item.id === id ? updated : item)))
-      setError(null)
+      await request(`/documents/${id}/classification`, { method: 'PATCH', body: { category } })
+      // The status of the transaction can change with it.
+      await load()
     } catch (failure) {
       setError(failure)
     }
   }
 
-  async function fetchFileUrl({ id }, disposition) {
-    const path = `/documents/${id}/download?disposition=${disposition}`
-    const url = URL.createObjectURL(await request(path, { asBlob: true }))
-    // Give the browser time to read the file before its memory is released.
-    setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    return url
+  function fetchFile({ id }, disposition) {
+    return request(`/documents/${id}/download?disposition=${disposition}`, { asBlob: true })
   }
 
   async function openFile(item) {
     // The tab is opened during the click. Browsers block one that is opened later.
     const tab = window.open('', '_blank')
     try {
-      const url = await fetchFileUrl(item, 'inline')
+      const url = temporaryUrl(await fetchFile(item, 'inline'))
       if (tab) tab.location.href = url
     } catch (failure) {
       tab?.close()
@@ -110,10 +105,7 @@ export default function TransactionPage() {
 
   async function downloadFile(item) {
     try {
-      const link = document.createElement('a')
-      link.href = await fetchFileUrl(item, 'attachment')
-      link.download = item.original_filename
-      link.click()
+      saveFile(await fetchFile(item, 'attachment'), item.original_filename)
     } catch (failure) {
       setError(failure)
     }
@@ -158,6 +150,10 @@ export default function TransactionPage() {
             />
             {transaction.notes && <Fact label="Notes" value={transaction.notes} />}
           </dl>
+          <ExportButton
+            transaction={transaction}
+            disabled={documents.some((item) => item.processing_status === 'processing')}
+          />
           <h2 className="mb-3 text-lg font-semibold">Documents</h2>
           {!archived && <UploadForm transactionId={transactionId} onUploaded={() => load()} />}
           {documents.length > 0 ? (
@@ -185,8 +181,8 @@ export default function TransactionPage() {
                 currency={transaction.currency}
                 readOnly={archived || viewed.processing_status === 'processing'}
                 onShowPage={setPage}
-                // A new list makes the checks below notice that they are out of date.
-                onReviewed={() => setDocuments((current) => [...current])}
+                // The checks below and the status of the transaction can be out of date now.
+                onReviewed={() => load()}
               />
             </div>
           )}

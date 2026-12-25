@@ -22,6 +22,7 @@ class Inputs:
     def __init__(self, transaction: dict, buyer: dict, documents: list, fields: list) -> None:
         self.buyer = buyer
         self.documents = documents
+        self.all_fields = fields
         self.fields = defaultdict(list)
         for item in fields:
             self.fields[item["document_id"]].append(item)

@@ -36,4 +36,5 @@ def ensure_indexes(db: Database) -> None:
         [org, transaction, ("status", ASCENDING), ("severity", ASCENDING)]
     )
     db.validation_results.create_index([org, transaction], unique=True)
+    db.evidence_packs.create_index([org, transaction, ("generated_at", DESCENDING)])
     db.audit_logs.create_index([org, ("transaction_id", ASCENDING), ("created_at", DESCENDING)])

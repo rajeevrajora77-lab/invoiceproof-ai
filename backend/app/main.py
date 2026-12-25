@@ -13,6 +13,7 @@ from app.api.v1 import (
     buyers,
     discrepancies,
     documents,
+    evidence_pack,
     extracted_fields,
     extraction,
     health,
@@ -67,6 +68,7 @@ def create_app(settings: Settings | None = None, client: MongoClient | None = No
         extracted_fields,
         matching,
         discrepancies,
+        evidence_pack,
     ):
         api.include_router(module.router)
     app.include_router(api)
