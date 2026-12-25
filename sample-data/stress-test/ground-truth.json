@@ -1,0 +1,417 @@
+{
+ "buyer": {
+  "name": "Quorvane Traders",
+  "gstin": "27QQQQV0417R1ZG"
+ },
+ "invoices": {
+  "stress-1-side-by-side.pdf": {
+   "invoice_number": "ZFW-1182",
+   "document_date": "2026-11-09",
+   "due_date": "2026-12-09",
+   "seller_name": "Zindlewick Fabrication Works",
+   "seller_gstin": "27ZZZZK0932F1ZU",
+   "buyer_name": "Quorvane Traders",
+   "buyer_gstin": "27QQQQV0417R1ZG",
+   "taxable_value": "48500.00",
+   "cgst_amount": "2910.00",
+   "sgst_amount": "2910.00",
+   "igst_amount": null,
+   "tax_amount": "5820.00",
+   "total_amount": "54320.00",
+   "line_items": [
+    {
+     "description": "Bracket plate 4 mm",
+     "quantity": "10",
+     "rate": "2350.00",
+     "amount": "23500.00"
+    },
+    {
+     "description": "Hinge pin 12 mm",
+     "quantity": "50",
+     "rate": "500.00",
+     "amount": "25000.00"
+    }
+   ]
+  },
+  "stress-2-similar-numbers.pdf": {
+   "invoice_number": "KT/2026/0475",
+   "document_date": "2026-12-11",
+   "due_date": "2027-01-12",
+   "seller_name": "Plovermint Tooling",
+   "seller_gstin": "29PPVVX0258L1Z3",
+   "buyer_name": "Quorvane Traders",
+   "buyer_gstin": "27QQQQV0417R1ZG",
+   "taxable_value": "33000.00",
+   "cgst_amount": null,
+   "sgst_amount": null,
+   "igst_amount": "5940.00",
+   "tax_amount": "5940.00",
+   "total_amount": "38940.00",
+   "line_items": [
+    {
+     "description": "Reamer set, against KT/2026/0457",
+     "quantity": "24",
+     "rate": "1375.00",
+     "amount": "33000.00"
+    }
+   ]
+  },
+  "stress-3-multi-page.pdf": {
+   "invoice_number": "TC/88/2026",
+   "document_date": "2026-11-21",
+   "due_date": null,
+   "seller_name": "Tarnhollow Components",
+   "seller_gstin": "27TTRRW0761N1Z4",
+   "buyer_name": "Quorvane Traders",
+   "buyer_gstin": "27QQQQV0417R1ZG",
+   "taxable_value": "222922.50",
+   "cgst_amount": "20063.02",
+   "sgst_amount": "20063.02",
+   "igst_amount": null,
+   "tax_amount": "40126.04",
+   "total_amount": "263048.54",
+   "line_items": [
+    {
+     "description": "Hex bolt type 101",
+     "quantity": "5",
+     "rate": "35.50",
+     "amount": "177.50"
+    },
+    {
+     "description": "Flat washer type 102",
+     "quantity": "12",
+     "rate": "48.50",
+     "amount": "582.00"
+    },
+    {
+     "description": "Spring clip type 103",
+     "quantity": "19",
+     "rate": "61.50",
+     "amount": "1168.50"
+    },
+    {
+     "description": "Drive belt type 104",
+     "quantity": "26",
+     "rate": "74.50",
+     "amount": "1937.00"
+    },
+    {
+     "description": "Oil seal type 105",
+     "quantity": "33",
+     "rate": "87.50",
+     "amount": "2887.50"
+    },
+    {
+     "description": "Hex bolt type 106",
+     "quantity": "40",
+     "rate": "100.50",
+     "amount": "4020.00"
+    },
+    {
+     "description": "Flat washer type 107",
+     "quantity": "47",
+     "rate": "113.50",
+     "amount": "5334.50"
+    },
+    {
+     "description": "Spring clip type 108",
+     "quantity": "54",
+     "rate": "126.50",
+     "amount": "6831.00"
+    },
+    {
+     "description": "Drive belt type 109",
+     "quantity": "61",
+     "rate": "139.50",
+     "amount": "8509.50"
+    },
+    {
+     "description": "Oil seal type 110",
+     "quantity": "8",
+     "rate": "152.50",
+     "amount": "1220.00"
+    },
+    {
+     "description": "Hex bolt type 111",
+     "quantity": "15",
+     "rate": "165.50",
+     "amount": "2482.50"
+    },
+    {
+     "description": "Flat washer type 112",
+     "quantity": "22",
+     "rate": "178.50",
+     "amount": "3927.00"
+    },
+    {
+     "description": "Spring clip type 113",
+     "quantity": "29",
+     "rate": "191.50",
+     "amount": "5553.50"
+    },
+    {
+     "description": "Drive belt type 114",
+     "quantity": "36",
+     "rate": "204.50",
+     "amount": "7362.00"
+    },
+    {
+     "description": "Oil seal type 115",
+     "quantity": "43",
+     "rate": "217.50",
+     "amount": "9352.50"
+    },
+    {
+     "description": "Hex bolt type 116",
+     "quantity": "50",
+     "rate": "230.50",
+     "amount": "11525.00"
+    },
+    {
+     "description": "Flat washer type 117",
+     "quantity": "57",
+     "rate": "243.50",
+     "amount": "13879.50"
+    },
+    {
+     "description": "Spring clip type 118",
+     "quantity": "64",
+     "rate": "256.50",
+     "amount": "16416.00"
+    },
+    {
+     "description": "Drive belt type 119",
+     "quantity": "11",
+     "rate": "269.50",
+     "amount": "2964.50"
+    },
+    {
+     "description": "Oil seal type 120",
+     "quantity": "18",
+     "rate": "42.50",
+     "amount": "765.00"
+    },
+    {
+     "description": "Hex bolt type 121",
+     "quantity": "25",
+     "rate": "55.50",
+     "amount": "1387.50"
+    },
+    {
+     "description": "Flat washer type 122",
+     "quantity": "32",
+     "rate": "68.50",
+     "amount": "2192.00"
+    },
+    {
+     "description": "Spring clip type 123",
+     "quantity": "39",
+     "rate": "81.50",
+     "amount": "3178.50"
+    },
+    {
+     "description": "Drive belt type 124",
+     "quantity": "46",
+     "rate": "94.50",
+     "amount": "4347.00"
+    },
+    {
+     "description": "Oil seal type 125",
+     "quantity": "53",
+     "rate": "107.50",
+     "amount": "5697.50"
+    },
+    {
+     "description": "Hex bolt type 126",
+     "quantity": "60",
+     "rate": "120.50",
+     "amount": "7230.00"
+    },
+    {
+     "description": "Flat washer type 127",
+     "quantity": "7",
+     "rate": "133.50",
+     "amount": "934.50"
+    },
+    {
+     "description": "Spring clip type 128",
+     "quantity": "14",
+     "rate": "146.50",
+     "amount": "2051.00"
+    },
+    {
+     "description": "Drive belt type 129",
+     "quantity": "21",
+     "rate": "159.50",
+     "amount": "3349.50"
+    },
+    {
+     "description": "Oil seal type 130",
+     "quantity": "28",
+     "rate": "172.50",
+     "amount": "4830.00"
+    },
+    {
+     "description": "Hex bolt type 131",
+     "quantity": "35",
+     "rate": "185.50",
+     "amount": "6492.50"
+    },
+    {
+     "description": "Flat washer type 132",
+     "quantity": "42",
+     "rate": "198.50",
+     "amount": "8337.00"
+    },
+    {
+     "description": "Spring clip type 133",
+     "quantity": "49",
+     "rate": "211.50",
+     "amount": "10363.50"
+    },
+    {
+     "description": "Drive belt type 134",
+     "quantity": "56",
+     "rate": "224.50",
+     "amount": "12572.00"
+    },
+    {
+     "description": "Oil seal type 135",
+     "quantity": "63",
+     "rate": "237.50",
+     "amount": "14962.50"
+    },
+    {
+     "description": "Hex bolt type 136",
+     "quantity": "10",
+     "rate": "250.50",
+     "amount": "2505.00"
+    },
+    {
+     "description": "Flat washer type 137",
+     "quantity": "17",
+     "rate": "263.50",
+     "amount": "4479.50"
+    },
+    {
+     "description": "Spring clip type 138",
+     "quantity": "24",
+     "rate": "36.50",
+     "amount": "876.00"
+    },
+    {
+     "description": "Drive belt type 139",
+     "quantity": "31",
+     "rate": "49.50",
+     "amount": "1534.50"
+    },
+    {
+     "description": "Oil seal type 140",
+     "quantity": "38",
+     "rate": "62.50",
+     "amount": "2375.00"
+    },
+    {
+     "description": "Hex bolt type 141",
+     "quantity": "45",
+     "rate": "75.50",
+     "amount": "3397.50"
+    },
+    {
+     "description": "Flat washer type 142",
+     "quantity": "52",
+     "rate": "88.50",
+     "amount": "4602.00"
+    },
+    {
+     "description": "Spring clip type 143",
+     "quantity": "59",
+     "rate": "101.50",
+     "amount": "5988.50"
+    },
+    {
+     "description": "Drive belt type 144",
+     "quantity": "6",
+     "rate": "114.50",
+     "amount": "687.00"
+    },
+    {
+     "description": "Oil seal type 145",
+     "quantity": "13",
+     "rate": "127.50",
+     "amount": "1657.50"
+    }
+   ]
+  },
+  "stress-4-blurry-scan.jpg": {
+   "invoice_number": "BE-60815",
+   "document_date": "2026-11-18",
+   "due_date": "2026-12-18",
+   "seller_name": "Blixenmoor Electricals",
+   "seller_gstin": "27BBXXJ0385M1ZG",
+   "buyer_name": "Quorvane Traders",
+   "buyer_gstin": "27QQQQV0417R1ZG",
+   "taxable_value": "21606.00",
+   "cgst_amount": "1944.54",
+   "sgst_amount": "1944.54",
+   "igst_amount": null,
+   "tax_amount": "3889.08",
+   "total_amount": "25495.08",
+   "line_items": [
+    {
+     "description": "Contactor 32 A",
+     "quantity": "8",
+     "rate": "1865.00",
+     "amount": "14920.00"
+    },
+    {
+     "description": "Relay base 11 pin",
+     "quantity": "36",
+     "rate": "138.50",
+     "amount": "4986.00"
+    },
+    {
+     "description": "Cable lug 6 sqmm",
+     "quantity": "250",
+     "rate": "6.80",
+     "amount": "1700.00"
+    }
+   ]
+  },
+  "stress-5-negative-amounts.pdf": {
+   "invoice_number": "ZFW/N/77",
+   "document_date": "2026-12-02",
+   "due_date": null,
+   "seller_name": "Zindlewick Fabrication Works",
+   "seller_gstin": "27ZZZZK0932F1ZU",
+   "buyer_name": "Quorvane Traders",
+   "buyer_gstin": "27QQQQV0417R1ZG",
+   "taxable_value": "15010.00",
+   "cgst_amount": "1025.25",
+   "sgst_amount": "1025.25",
+   "igst_amount": null,
+   "tax_amount": "2050.50",
+   "total_amount": "17060.00",
+   "line_items": [
+    {
+     "description": "Cable gland brass",
+     "quantity": "100",
+     "rate": "60.10",
+     "amount": "6010.00"
+    },
+    {
+     "description": "Returned: cable gland",
+     "quantity": "-20",
+     "rate": "50.00",
+     "amount": "-1000.00"
+    },
+    {
+     "description": "Control panel shell",
+     "quantity": "2",
+     "rate": "6000.00",
+     "amount": "12000.00"
+    }
+   ]
+  }
+ }
+}
