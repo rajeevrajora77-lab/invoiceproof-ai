@@ -93,6 +93,11 @@ The assignment brief proposes the following implementation. These are **recommen
 | Database | MongoDB | Organisations, transactions, documents, extracted fields, checks and audit logs |
 | Export | Server-side PDF generation | Review-ready dossier and document index |
 
+**What this repository uses instead:** the backend is Python 3.11 with FastAPI, and the validation
+engine is deterministic Python, not Node.js, Express and TypeScript. The reasons are in the
+[architecture document](docs/technical/architecture.md). Files are kept on a private local disk, and
+object storage is not set up yet.
+
 ### Data model direction
 
 The proposed core entities are:
@@ -195,7 +200,16 @@ All names, values and records in this example are fictional and for prototype de
 
 ## Getting Started
 
-The implementation is under development. Setup instructions will be added when the application stack and project structure are established.
+You need Python 3.11, Node.js 20.19 or newer (or 22.12 or newer), and MongoDB, local or on Atlas.
+
+1. Set up and start the API: [backend/README.md](backend/README.md).
+2. Start the web client: [frontend/README.md](frontend/README.md).
+3. Try it with the made-up documents in `sample-data/packs/`.
+
+Working now: sign-in, buyers and transactions, document upload, AI extraction with human review,
+matching of purchase orders, invoices, delivery challans and payment proofs, the evidence checklist,
+and the Evidence Pack PDF. Not built yet: the timeline screen, the communication copilot and
+spreadsheet extraction. Both README files list the known limitations.
 
 When contributing or running the application, follow these principles:
 
@@ -212,7 +226,7 @@ When contributing or running the application, follow these principles:
 **Primary users:** Indian B2B suppliers, manufacturers, distributors and service providers  
 **Product owner:** Rajora AI
 
-Features described in this README represent the intended MVP scope and architecture. They should not be interpreted as confirmation that a feature is already implemented or production-ready.
+Unless [Getting Started](#getting-started) lists a feature as working now, this README describes the intended MVP scope and architecture. It does not confirm that a feature is implemented or production-ready.
 
 ## Disclaimer
 

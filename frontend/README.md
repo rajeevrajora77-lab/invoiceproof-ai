@@ -1,7 +1,9 @@
 # InvoiceProof AI frontend
 
 React, Vite and Tailwind CSS. It has registration, sign-in,
-the transaction list, the new transaction form, document upload and AI extraction of invoices.
+the transaction list, the new transaction form and document upload. On a transaction you can extract
+invoices, purchase orders, delivery challans and payment proofs with AI, confirm or correct each
+field, run the checks, decide about the problems they find, and export the Evidence Pack PDF.
 
 You need Node.js 20.19 or newer (or 22.12 or newer). Start the [backend](../backend/README.md)
 first, then run:
@@ -18,7 +20,8 @@ Checks: `npm test`, `npm run lint`, `npm run build`.
 
 ## Known limitations
 
-- Extracted fields can be viewed, but not confirmed or corrected yet.
+- There is no timeline screen and no message drafting yet.
+- On narrow screens the table of extracted fields has to be scrolled sideways to reach its actions.
 - Buyers cannot be edited, and transactions cannot be edited or archived, from the screen yet. Use
   <http://localhost:8000/docs>.
 - The buyer list in the new transaction form shows the first 100 buyers by name.

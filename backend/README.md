@@ -1,8 +1,9 @@
 # InvoiceProof AI backend
 
-FastAPI and MongoDB service. It covers `API-001` to `API-030` of
+FastAPI and MongoDB service. It covers `API-001` to `API-030`, `API-033` and `API-034` of
 [the API design](../docs/technical/api-design.md): health check, registration, login, buyers,
-transactions, document upload, AI extraction, review and matching of documents and payments.
+transactions, document upload, AI extraction, review, matching of documents and payments, and the
+Evidence Pack PDF. The timeline (`API-031`) and message drafts (`API-032`) are not built yet.
 
 ## Run it on Windows (PowerShell)
 
@@ -10,6 +11,7 @@ You need Python 3.11 and a MongoDB server, either installed locally or on Atlas.
 
 ```powershell
 cd backend
+py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
 Copy-Item .env.example .env
