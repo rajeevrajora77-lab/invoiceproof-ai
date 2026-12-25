@@ -6,6 +6,7 @@ from fastapi import Depends, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pymongo.database import Database
 
+from app.ai.provider import AIProvider
 from app.core.config import Settings
 from app.core.errors import AuthenticationError
 from app.core.security import read_access_token
@@ -27,8 +28,13 @@ def get_storage(request: Request) -> LocalStorage:
     return request.app.state.storage
 
 
+def get_provider(request: Request) -> AIProvider | None:
+    return request.app.state.ai_provider
+
+
 Db = Annotated[Database, Depends(get_db)]
 Storage = Annotated[LocalStorage, Depends(get_storage)]
+Provider = Annotated[AIProvider | None, Depends(get_provider)]
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
 
 

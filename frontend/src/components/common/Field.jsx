@@ -1,11 +1,11 @@
-import { INPUT } from './styles'
+import { INPUT, SELECT } from './styles'
 
 /** A labelled input, or a select when options ({ value: label }) are given. */
 export default function Field({ label, hint, options, ...input }) {
   const props = {
     id: input.name,
     'aria-describedby': hint && `${input.name}-hint`,
-    className: `mt-1 w-full ${INPUT}`,
+    className: `mt-1 w-full ${options ? SELECT : INPUT}`,
     ...input,
   }
   return (

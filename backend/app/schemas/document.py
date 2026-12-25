@@ -34,5 +34,7 @@ class DocumentOut(RecordModel):
     category_source: str
     page_count: int | None
     processing_status: str
+    processing_error: str | None
     duplicate_detected: bool
     uploaded_at: UtcTimestamp
+    processed_at: UtcTimestamp | None

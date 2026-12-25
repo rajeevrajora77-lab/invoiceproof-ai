@@ -1,2 +1,4 @@
 # Uploaded originals. Never commit customer documents.
 /storage/
+# OCR language file. See README.md.
+/tessdata/

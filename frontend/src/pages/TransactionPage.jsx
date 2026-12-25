@@ -4,15 +4,21 @@ import { Link, useParams } from 'react-router'
 import ErrorBanner from '../components/common/ErrorBanner'
 import StatusBadge from '../components/common/StatusBadge'
 import DocumentTable from '../components/documents/DocumentTable'
+import DocumentViewer from '../components/documents/DocumentViewer'
+import ExtractedFields from '../components/documents/ExtractedFields'
 import UploadForm from '../components/documents/UploadForm'
 import { useAuth } from '../context/AuthContext'
 import { formatMoney, TRANSACTION_TYPES } from '../format'
+
+const POLL_MILLISECONDS = 2000
 
 export default function TransactionPage() {
   const { transactionId } = useParams()
   const { request } = useAuth()
   const [transaction, setTransaction] = useState(null)
   const [documents, setDocuments] = useState([])
+  const [viewedId, setViewedId] = useState(null)
+  const [page, setPage] = useState(null)
   const [error, setError] = useState(null)
 
   const load = useCallback(
@@ -26,7 +32,10 @@ export default function TransactionPage() {
         setDocuments(files)
         setError(null)
       } catch (failure) {
-        if (!signal?.aborted) setError(failure)
+        if (signal?.aborted) return
+        setError(failure)
+        // A new list makes the effect below ask again, so a short outage does not end the wait.
+        setDocuments((current) => [...current])
       }
     },
     [request, transactionId],
@@ -37,6 +46,32 @@ export default function TransactionPage() {
     load(controller.signal)
     return () => controller.abort()
   }, [load])
+
+  // Each reload replaces the documents, so this runs again until nothing is processing.
+  useEffect(() => {
+    if (!documents.some((item) => item.processing_status === 'processing')) return undefined
+    const controller = new AbortController()
+    const timer = setTimeout(() => load(controller.signal), POLL_MILLISECONDS)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [documents, load])
+
+  async function extractFields({ id, processing_status: status }) {
+    const finished = status === 'completed' || status === 'needs_review'
+    try {
+      await request(`/documents/${id}/extract`, {
+        method: 'POST',
+        body: { force_reextract: finished },
+      })
+      await load()
+    } catch (failure) {
+      // The attempt may have started or ended anyway, so show the current status too.
+      await load()
+      setError(failure)
+    }
+  }
 
   async function changeCategory({ id }, category) {
     try {
@@ -82,6 +117,12 @@ export default function TransactionPage() {
     }
   }
 
+  function view(id) {
+    setViewedId(id)
+    setPage(null)
+  }
+
+  const viewed = documents.find((item) => item.id === viewedId)
   const archived = transaction?.status === 'archived'
   return (
     <>
@@ -115,12 +156,28 @@ export default function TransactionPage() {
             <DocumentTable
               documents={documents}
               readOnly={archived}
+              viewedId={viewedId}
               onCategoryChange={changeCategory}
               onOpen={openFile}
               onDownload={downloadFile}
+              onExtract={extractFields}
+              onView={view}
             />
           ) : (
             <p className="text-slate-700">No documents yet.</p>
+          )}
+          {viewed && (
+            <div className="mt-6 grid gap-6 lg:grid-cols-2">
+              <DocumentViewer key={viewed.id} document={viewed} page={page} />
+              <ExtractedFields
+                // A new extraction or another document starts with fresh data.
+                key={`${viewed.id} ${viewed.processed_at}`}
+                document={viewed}
+                currency={transaction.currency}
+                readOnly={archived || viewed.processing_status === 'processing'}
+                onShowPage={setPage}
+              />
+            </div>
           )}
         </>
       )}

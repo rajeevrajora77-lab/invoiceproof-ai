@@ -1,5 +1,6 @@
 """Application settings, loaded only from environment variables or backend/.env."""
 
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -24,6 +25,13 @@ class Settings(BaseSettings):
     storage_root: Path = Path("storage")
     max_upload_size_mb: int = Field(default=10, ge=1, le=50)
     cors_origins: str = "http://localhost:5173"
+    ai_provider: Literal["groq", "openrouter"] = "groq"
+    ai_api_key: SecretStr = SecretStr("")
+    ai_model: str = ""
+    # Folder with eng.traineddata. Without it, scans and photos cannot be read.
+    tessdata_dir: Path | None = None
+    confidence_review_threshold: float = Field(default=0.75, ge=0, le=1)
+    rounding_tolerance_inr: Decimal = Field(default=Decimal("1.00"), ge=0)
 
     @field_validator("jwt_secret_key")
     @classmethod
@@ -36,6 +44,12 @@ class Settings(BaseSettings):
     @classmethod
     def _storage_is_absolute(cls, value: Path) -> Path:
         return value if value.is_absolute() else BACKEND_DIR / value
+
+    @field_validator("tessdata_dir", mode="before")
+    @classmethod
+    def _tessdata_is_absolute(cls, value: str | Path | None) -> Path | None:
+        # Joining an absolute path to another one returns the absolute path.
+        return BACKEND_DIR / value if value else None
 
     @field_validator("cors_origins")
     @classmethod

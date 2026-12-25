@@ -136,6 +136,27 @@ def update(db: Database, user: dict, transaction_id: str, payload: TransactionUp
     return updated
 
 
+def mark_in_review(db: Database, user: dict, transaction_id: ObjectId) -> None:
+    """Move a draft on once a document was extracted. Any other status stays as it is."""
+    changes = {"status": TransactionStatus.IN_REVIEW.value}
+    previous = {"status": TransactionStatus.DRAFT.value}
+    updated = _transactions(db).update(
+        user["organisation_id"],
+        transaction_id,
+        {**changes, "updated_at": utc_now()},
+        only_if=previous,
+    )
+    if updated is not None:
+        _audit(
+            db,
+            user,
+            "transaction_updated",
+            transaction_id,
+            previous_value=previous,
+            new_value=changes,
+        )
+
+
 def archive(db: Database, user: dict, transaction_id: str) -> dict:
     """Archive without deleting anything. Archiving twice changes nothing."""
     current = get(db, user["organisation_id"], transaction_id)

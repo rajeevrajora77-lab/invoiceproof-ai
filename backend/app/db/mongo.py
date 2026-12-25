@@ -26,5 +26,8 @@ def ensure_indexes(db: Database) -> None:
     db.documents.create_index([org, transaction, ("uploaded_at", DESCENDING)])
     db.documents.create_index([org, ("sha256_hash", ASCENDING)])
     db.documents.create_index([org, transaction, ("category", ASCENDING)])
+    db.extracted_fields.create_index([org, ("document_id", ASCENDING), ("field_name", ASCENDING)])
+    db.extracted_fields.create_index([org, transaction, ("review_status", ASCENDING)])
+    db.extraction_runs.create_index([org, ("document_id", ASCENDING), ("started_at", DESCENDING)])
     db.evidence_checklists.create_index([org, ("transaction_id", ASCENDING)], unique=True)
     db.audit_logs.create_index([org, ("transaction_id", ASCENDING), ("created_at", DESCENDING)])

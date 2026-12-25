@@ -19,6 +19,7 @@ def record(
     transaction_id: ObjectId | None = None,
     previous_value: dict[str, Any] | None = None,
     new_value: dict[str, Any] | None = None,
+    note: str | None = None,
 ) -> None:
     TenantRepository(db, "audit_logs").insert(
         organisation_id,
@@ -30,7 +31,7 @@ def record(
             "target_id": target_id,
             "previous_value": previous_value,
             "new_value": new_value,
-            "note": None,
+            "note": note,
             "created_at": utc_now(),
         },
     )

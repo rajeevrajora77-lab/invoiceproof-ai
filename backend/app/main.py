@@ -7,7 +7,16 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pymongo import MongoClient
 
-from app.api.v1 import auth, buyers, documents, health, transactions
+from app.ai.provider import create_provider
+from app.api.v1 import (
+    auth,
+    buyers,
+    documents,
+    extracted_fields,
+    extraction,
+    health,
+    transactions,
+)
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.limits import register_body_limit
@@ -26,6 +35,7 @@ def create_app(settings: Settings | None = None, client: MongoClient | None = No
         mongo = client if client is not None else create_client(settings)
         app.state.settings = settings
         app.state.storage = LocalStorage(settings.storage_root)
+        app.state.ai_provider = create_provider(settings)
         app.state.db = mongo[settings.mongodb_db_name]
         ensure_indexes(app.state.db)
         yield
@@ -45,7 +55,7 @@ def create_app(settings: Settings | None = None, client: MongoClient | None = No
     )
 
     api = APIRouter(prefix="/api/v1")
-    for module in (health, auth, buyers, transactions, documents):
+    for module in (health, auth, buyers, transactions, documents, extraction, extracted_fields):
         api.include_router(module.router)
     app.include_router(api)
     return app

@@ -50,6 +50,10 @@ class StorageError(AppError):
     status_code = 500
 
 
+class ServiceUnavailableError(AppError):
+    status_code = 503
+
+
 def _envelope(
     request: Request,
     status_code: int,

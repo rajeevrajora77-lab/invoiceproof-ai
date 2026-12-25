@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import re
+from datetime import timedelta
 from typing import BinaryIO
 
 from bson import ObjectId
@@ -11,12 +12,15 @@ from app.core.limits import file_too_large
 from app.db.repository import TenantRepository, utc_now
 from app.processing.file_validator import MIME_TYPES, content_matches, count_pdf_pages
 from app.schemas.document import Disposition, DocumentCategory
+from app.schemas.extraction import ProcessingStatus
 from app.services import audit_service, checklist_service, transaction_service
 from app.storage.local import LocalStorage
 
 logger = logging.getLogger("invoiceproof.documents")
 
 MAX_FILENAME_LENGTH = 200
+# An extraction that takes longer than this was cut off, for example by a server restart.
+STALE_AFTER = timedelta(minutes=5)
 
 
 def _documents(db: Database) -> TenantRepository:
@@ -99,6 +103,14 @@ def open_file(
 ) -> tuple[dict, bytes]:
     """Return a document and its original bytes, after logging who asked for it."""
     document = _find(db, user["organisation_id"], document_id)
+    content = read_original(storage, document)
+    viewed = disposition is Disposition.INLINE
+    _audit(db, user, "document_viewed" if viewed else "document_downloaded", document)
+    return document, content
+
+
+def read_original(storage: LocalStorage, document: dict) -> bytes:
+    """Return the stored bytes, only if they are still the ones that were uploaded."""
     try:
         content = storage.read(document["storage_key"])
     except OSError:
@@ -106,9 +118,7 @@ def open_file(
     if content is None or hashlib.sha256(content).hexdigest() != document["sha256_hash"]:
         logger.error("document_integrity_failed document_id=%s", document["_id"])
         raise StorageError("DOCUMENT_INTEGRITY_ERROR", "The stored file is missing or was changed.")
-    viewed = disposition is Disposition.INLINE
-    _audit(db, user, "document_viewed" if viewed else "document_downloaded", document)
-    return document, content
+    return content
 
 
 def update_category(db: Database, user: dict, document_id: str, category: DocumentCategory) -> dict:
@@ -160,9 +170,29 @@ def _with_duplicate_flag(
         organisation_id, "sha256_hash", {"sha256_hash": {"$in": hashes}}
     )
     return [
-        {**document, "duplicate_detected": copies.get(document["sha256_hash"], 0) > 1}
+        {
+            **_with_real_status(document),
+            "duplicate_detected": copies.get(document["sha256_hash"], 0) > 1,
+        }
         for document in documents
     ]
+
+
+def _with_real_status(document: dict) -> dict:
+    """Report an extraction that was cut off as failed, so that it can be tried again.
+
+    Nobody was left to save that outcome, so it is worked out each time the document is read.
+    """
+    if document["processing_status"] != ProcessingStatus.PROCESSING:
+        return document
+    started_at = document.get("processing_started_at")
+    if started_at is not None and started_at >= utc_now() - STALE_AFTER:
+        return document
+    return {
+        **document,
+        "processing_status": ProcessingStatus.FAILED.value,
+        "processing_error": "The extraction was interrupted. Try again.",
+    }
 
 
 def _audit(db: Database, user: dict, action: str, document: dict, **values: dict) -> None:

@@ -2,6 +2,7 @@
 
 import io
 import re
+import threading
 import zipfile
 
 import pymupdf
@@ -14,6 +15,8 @@ MIME_TYPES = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "csv": "text/csv",
 }
+# PyMuPDF is not thread-safe, and requests run on several threads.
+PYMUPDF_LOCK = threading.Lock()
 # Control characters that never appear in a text file.
 _BINARY_BYTES = re.compile(rb"[\x00-\x08\x0e-\x1f]")
 
@@ -46,7 +49,7 @@ def _is_xlsx(content: bytes) -> bool:
 def count_pdf_pages(content: bytes) -> int | None:
     """Return None for a damaged or password-protected PDF. Extraction reports those later."""
     try:
-        with pymupdf.open(stream=content, filetype="pdf") as pdf:
+        with PYMUPDF_LOCK, pymupdf.open(stream=content, filetype="pdf") as pdf:
             return None if pdf.needs_pass else pdf.page_count or None
     except (RuntimeError, ValueError):
         return None

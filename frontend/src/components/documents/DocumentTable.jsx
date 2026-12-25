@@ -1,11 +1,21 @@
 import { DOCUMENT_CATEGORIES, formatDate, formatFileSize } from '../../format'
 import { Options } from '../common/Field'
-import { INPUT, SECONDARY_BUTTON } from '../common/styles'
+import { SECONDARY_BUTTON, SELECT } from '../common/styles'
+import ExtractionCell from './ExtractionCell'
 
 // Types a browser can show on its own.
 const VIEWABLE = ['application/pdf', 'image/jpeg', 'image/png']
 
-export default function DocumentTable({ documents, readOnly, onCategoryChange, onOpen, onDownload }) {
+export default function DocumentTable({
+  documents,
+  readOnly,
+  viewedId,
+  onCategoryChange,
+  onOpen,
+  onDownload,
+  onExtract,
+  onView,
+}) {
   return (
     <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
       <table className="w-full text-left text-sm">
@@ -14,6 +24,7 @@ export default function DocumentTable({ documents, readOnly, onCategoryChange, o
             <th>File</th>
             <th>Category</th>
             <th>Uploaded</th>
+            <th>Extraction</th>
             <th>Actions</th>
           </tr>
         </thead>
@@ -35,7 +46,7 @@ export default function DocumentTable({ documents, readOnly, onCategoryChange, o
               <td>
                 <select
                   aria-label={`Category of ${item.original_filename}`}
-                  className={INPUT}
+                  className={`min-w-44 w-full sm:w-auto ${SELECT}`}
                   value={item.category}
                   disabled={readOnly}
                   onChange={(event) => onCategoryChange(item, event.target.value)}
@@ -44,6 +55,15 @@ export default function DocumentTable({ documents, readOnly, onCategoryChange, o
                 </select>
               </td>
               <td className="whitespace-nowrap">{formatDate(item.uploaded_at)}</td>
+              <td>
+                <ExtractionCell
+                  item={item}
+                  readOnly={readOnly}
+                  viewing={item.id === viewedId}
+                  onExtract={onExtract}
+                  onView={onView}
+                />
+              </td>
               <td className="space-x-2 whitespace-nowrap">
                 {VIEWABLE.includes(item.mime_type) && (
                   <button className={SECONDARY_BUTTON} onClick={() => onOpen(item)}>
