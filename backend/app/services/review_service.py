@@ -142,6 +142,7 @@ def _save(
             only_if={"updated_at": now},
         )
         raise
+    transaction_service.reopen_review(db, user, item["transaction_id"])
     updated["effective_value"] = effective_value(updated)
     return updated
 

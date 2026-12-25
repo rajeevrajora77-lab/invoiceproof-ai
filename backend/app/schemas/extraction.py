@@ -105,6 +105,15 @@ class DeliveryChallanProposal(_Proposal):
     line_items: _LineItems = ProposedLineItems()
 
 
+class PaymentProofProposal(_Proposal):
+    """Has no reference number: it is never sent to the AI (see payment_reference.py)."""
+
+    payment_date: _Field = ProposedField()
+    amount_paid: _Field = ProposedField()
+    payment_method: _Field = ProposedField()
+    invoice_number: _Field = ProposedField()
+
+
 # --- What the API returns ----------------------------------------------------
 
 
@@ -148,6 +157,7 @@ class ReviewReason(StrEnum):
     OTHER_DATE = "other_date"
     NEGATIVE_SIGN = "negative_sign"
     PERCENTAGE = "percentage"
+    SEVERAL_REFERENCES = "several_references"
 
 
 class ExtractionRequest(RequestModel):

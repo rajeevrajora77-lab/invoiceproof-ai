@@ -4,9 +4,6 @@ A run can be repeated at any time. It updates the same records, so a run that st
 is repaired by the next one.
 """
 
-import hashlib
-import json
-from collections import defaultdict
 from decimal import Decimal
 from typing import Any
 
@@ -21,10 +18,9 @@ from app.schemas.extraction import ProcessingStatus, ReviewReason, ReviewStatus
 from app.schemas.matching import Outcome
 from app.services import (
     audit_service,
-    buyer_service,
     checklist_service,
     discrepancy_service,
-    document_service,
+    match_inputs,
     review_service,
     transaction_service,
 )
@@ -43,7 +39,7 @@ def _results(db: Database) -> TenantRepository:
 def run(db: Database, user: dict, transaction_id: str, tolerance: Decimal) -> dict:
     organisation_id = user["organisation_id"]
     transaction = transaction_service.get_editable(db, organisation_id, transaction_id)
-    inputs = _read_inputs(db, organisation_id, transaction)
+    inputs = match_inputs.read(db, organisation_id, transaction)
     if any(item["processing_status"] == ProcessingStatus.PROCESSING for item in inputs.documents):
         raise ConflictError(
             "EXTRACTION_IN_PROGRESS",
@@ -64,13 +60,20 @@ def run(db: Database, user: dict, transaction_id: str, tolerance: Decimal) -> di
         raise ConflictError(
             "MATCHING_IN_PROGRESS", "Another run of the checks is being saved. Try again."
         ) from None
-    total = result.invoice_total
-    # Payments are not matched yet, so the paid and due amounts stay unknown, not zero.
+    # An amount that is not known for certain is saved as null, never as zero.
+    summary = {
+        "summary_invoice_total": result.invoice_total,
+        "summary_total_paid": result.total_paid,
+        "summary_balance_due": result.balance_due,
+    }
     transaction = transaction_service.apply_discrepancies(
         db,
         user,
         transaction["_id"],
-        {"summary_invoice_total": Decimal128(total) if total is not None else None},
+        is_current=True,
+        summary={
+            name: None if amount is None else Decimal128(amount) for name, amount in summary.items()
+        },
     )
     checklist_service.refresh(db, transaction)
     audit_service.record(
@@ -97,13 +100,12 @@ def run(db: Database, user: dict, transaction_id: str, tolerance: Decimal) -> di
 
 def get_summary(db: Database, organisation_id: ObjectId, transaction_id: str) -> dict:
     transaction = transaction_service.get(db, organisation_id, transaction_id)
-    result = _results(db).find_one(organisation_id, {"transaction_id": transaction["_id"]})
+    result = match_inputs.last_result(db, organisation_id, transaction["_id"])
     if result is None:
         result = {"matched_at": None, "counts": _counts([]), "checks": []}
         is_stale = False
     else:
-        inputs = _read_inputs(db, organisation_id, transaction)
-        is_stale = inputs.fingerprint != result["inputs_fingerprint"]
+        is_stale = not match_inputs.is_current(db, organisation_id, transaction)
     return {
         **transaction,
         **result,
@@ -113,47 +115,6 @@ def get_summary(db: Database, organisation_id: ObjectId, transaction_id: str) ->
             db, organisation_id, transaction["_id"]
         ),
     }
-
-
-class _Inputs:
-    """Everything the checks depend on, read once."""
-
-    def __init__(self, transaction: dict, buyer: dict, documents: list, fields: list) -> None:
-        self.buyer = buyer
-        self.documents = documents
-        self.fields = defaultdict(list)
-        for item in fields:
-            self.fields[item["document_id"]].append(item)
-        # Changes whenever a result could change, so an old result can be recognised.
-        parts = [
-            transaction["transaction_type"],
-            [buyer["_id"], buyer["name"], buyer["gstin"]],
-            [
-                [
-                    item["_id"],
-                    item["category"],
-                    extracted_as(item),
-                    item["processing_status"],
-                    item["processing_error"],
-                ]
-                for item in documents
-            ],
-            [
-                [item["_id"], item["updated_at"], item["review_status"], item["extraction_run_id"]]
-                for item in fields
-            ],
-        ]
-        self.fingerprint = hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()
-
-
-def _read_inputs(db: Database, organisation_id: ObjectId, transaction: dict) -> _Inputs:
-    in_transaction = {"transaction_id": transaction["_id"]}
-    newest_first = document_service.list_documents(db, organisation_id, str(transaction["_id"]))
-    fields = TenantRepository(db, "extracted_fields").find_all(
-        organisation_id, in_transaction, [("_id", 1)]
-    )
-    buyer = buyer_service.get(db, organisation_id, str(transaction["buyer_id"]))
-    return _Inputs(transaction, buyer, newest_first[::-1], fields)
 
 
 def _document(document: dict, fields: list[dict]) -> Document:
@@ -241,7 +202,7 @@ def _save_result(
         "matched_by": user["_id"],
         "matched_at": utc_now(),
     }
-    current = _results(db).find_one(organisation_id, {"transaction_id": transaction_id})
+    current = match_inputs.last_result(db, organisation_id, transaction_id)
     if current is None:
         return _results(db).insert(organisation_id, {"transaction_id": transaction_id, **values})
     return _results(db).update(organisation_id, current["_id"], values)

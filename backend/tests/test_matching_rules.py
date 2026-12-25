@@ -107,8 +107,19 @@ def only(rule, *documents):
 HIGH, MEDIUM, LOW = (("conflicting", level) for level in ("high", "medium", "low"))
 
 
+def payment(name="payment-1", **changes):
+    values = {
+        "document_date": "2026-12-15",
+        "amount_paid": Decimal("118000"),
+        "payment_method": "NEFT",
+        "invoice_number": "INV-104",
+        "reference_number": f"UTR-{name}-1234",
+    }
+    return document("payment_proof", values, content=name, **changes)
+
+
 def test_a_pack_that_agrees_has_only_matching_checks():
-    result = check_all(order(), invoice(), challan())
+    result = check_all(order(), invoice(), challan(), payment())
     assert {item.outcome for item in result.checks} == {Outcome.MATCHING}
     assert all(item.is_reviewed and item.explanation for item in result.checks)
     assert len({item.key for item in result.checks}) == len(result.checks)
@@ -411,3 +422,131 @@ def test_repeated_rows_are_added_up():
     assert item.quantity == 100
     assert item.by_document == {1: 60, 2: 40}
     assert item.rates == {Decimal("1000"), Decimal("900")}
+
+
+# --- Payments ----------------------------------------------------------------
+
+
+def paid(*payments, **changes):
+    """Return the balance check with the paid and due amounts."""
+    result = check_all(order(), invoice(**changes), challan(), *payments)
+    [check] = [item for item in result.checks if item.rule_code == "INV_PAY_BALANCE"]
+    return check, result.total_paid, result.balance_due
+
+
+@pytest.mark.parametrize(
+    ("amounts", "due", "expected"),
+    [
+        (["118000"], "0", None),
+        (["58000", "60000"], "0", None),
+        (["117999"], "1", None),
+        (["117998.99"], "1.01", "medium"),
+        (["58000"], "60000", "medium"),
+        (["118001"], "-1", None),
+        (["118001.01"], "-1.01", "high"),
+        (["0.10", "0.20"], "117999.70", "medium"),
+    ],
+)
+def test_the_balance(amounts, due, expected):
+    payments = [
+        payment(f"payment-{index}", amount_paid=Decimal(amount))
+        for index, amount in enumerate(amounts)
+    ]
+    check, total_paid, balance = paid(*payments)
+    assert total_paid == sum(Decimal(amount) for amount in amounts)
+    assert balance == Decimal(due)
+    assert (check.severity and check.severity.value) == expected
+
+
+def test_part_payment_says_what_is_due():
+    check, _, _ = paid(payment(amount_paid=Decimal("58000")))
+    assert "58,000.00 of 1,18,000.00 is paid, so 60,000.00 is still due" in check.explanation
+
+
+def test_no_payment_proof_is_not_zero():
+    check, total_paid, balance = paid()
+    assert (check.outcome, check.discrepancy_type) == (Outcome.MISSING, None)
+    assert (total_paid, balance) == (None, None)
+
+
+def test_a_payment_for_another_invoice_is_unmatched_and_not_counted():
+    other = payment("payment-2", invoice_number="INV-140")
+    check, total_paid, balance = paid(other)
+    assert (check.outcome, total_paid, balance) == (Outcome.MISSING, None, None)
+    found = problems(order(), invoice(), challan(), other)
+    assert found == {"INV_PAY_NUMBER": HIGH}
+    # The payment for this invoice still counts.
+    _, total_paid, _ = paid(other, payment(amount_paid=Decimal("58000")))
+    assert total_paid == Decimal("58000")
+
+
+def test_an_equal_amount_does_not_link_a_payment():
+    unlinked = payment(invoice_number=None)
+    check, total_paid, balance = paid(unlinked, payment("payment-2"))
+    assert (check.outcome, total_paid, balance) == (Outcome.UNCERTAIN, None, None)
+    found = problems(order(), invoice(), challan(), unlinked)
+    assert found == {"INV_PAY_NUMBER": ("uncertain", "medium")}
+
+
+@pytest.mark.parametrize("name", ["amount_paid", "invoice_number"])
+def test_a_doubtful_payment_is_never_counted(name):
+    value = {"amount_paid": Decimal("118000"), "invoice_number": "INV-104"}[name]
+    doubtful = payment(**{name: Value(value, State.DOUBTFUL, 1)})
+    check, total_paid, _ = paid(doubtful)
+    assert (check.outcome, total_paid) == (Outcome.UNCERTAIN, None)
+    assert "FIELDS_NEED_REVIEW" in problems(order(), invoice(), challan(), doubtful)
+
+
+def test_a_doubtful_invoice_total_gives_no_balance():
+    total = Value(Decimal("118000"), State.DOUBTFUL, 1)
+    check, total_paid, balance = paid(payment(), total_amount=total)
+    assert (check.outcome, total_paid, balance) == (Outcome.UNCERTAIN, None, None)
+
+
+def test_a_payment_proof_that_was_not_read_keeps_the_amount_unknown():
+    unread = payment("payment-2", problem="Extract it first.")
+    check, total_paid, _ = paid(payment(), unread)
+    assert (check.outcome, total_paid) == (Outcome.UNCERTAIN, None)
+
+
+def test_one_payment_in_two_files_is_not_added_up():
+    copies = [
+        payment("payment-1", reference_number="ABCDN5202612 1500"),
+        payment("payment-2", reference_number="abcdn52026121500"),
+    ]
+    check, total_paid, _ = paid(*copies)
+    assert (check.outcome, total_paid) == (Outcome.UNCERTAIN, None)
+    found = problems(order(), invoice(), challan(), *copies)
+    assert found == {"SAME_PAYMENT": ("duplicate", "high")}
+
+
+def test_a_missing_reference_with_equal_amount_and_date():
+    copies = [payment("payment-1"), payment("payment-2", reference_number=None)]
+    _, total_paid, _ = paid(*copies)
+    assert total_paid is None
+    assert "SAME_PAYMENT" in problems(order(), invoice(), challan(), *copies)
+    # Another date makes it another payment.
+    copies[1] = payment("payment-2", reference_number=None, document_date="2026-12-16")
+    _, total_paid, _ = paid(*copies)
+    assert total_paid == Decimal("236000")
+
+
+def test_a_doubtful_reference_matters_only_with_several_payments():
+    doubtful = payment(reference_number=Value("UTR-1234", State.DOUBTFUL, 1))
+    assert paid(doubtful)[1] == Decimal("118000")
+    assert paid(doubtful, payment("payment-2", document_date="2026-12-16"))[1] is None
+
+
+def test_the_same_payment_file_counts_once():
+    _, total_paid, _ = paid(payment(), payment())
+    assert total_paid == Decimal("118000")
+
+
+def test_an_advance_is_a_low_date_conflict():
+    found = problems(order(), invoice(), challan(), payment(document_date="2026-12-01"))
+    assert found == {"PAYMENT_DATE_ORDER": LOW}
+
+
+def test_no_balance_without_one_clear_invoice():
+    result = check_all(order(), invoice(), invoice(content="other"), challan(), payment())
+    assert (result.total_paid, result.balance_due) == (None, None)

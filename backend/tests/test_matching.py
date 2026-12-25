@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from app.services import audit_service, discrepancy_service
+from app.services import audit_service, discrepancy_service, match_inputs
 from scripts.make_sample_packs import PACKS
 from tests.test_extraction import add, ai, error_code, extract, fields_of, found
 from tests.test_review import confirm, correct
@@ -136,14 +136,14 @@ def actions(db, name):
 def test_a_clean_pack(acme, transaction, clean, db):
     result = match(acme, transaction)
     assert discrepancies(acme, transaction) == []
-    assert result["transaction_status"] == "in_review"
+    assert result["transaction_status"] == "ready_for_export"
     assert result["summary_invoice_total"] == "118000.00"
-    # Payments are not checked yet, so nothing is claimed about them.
+    # Without a payment proof nothing is claimed about the payment, not even zero.
     assert result["summary_total_paid"] is None and result["summary_balance_due"] is None
     body = summary(acme, transaction)
     assert body["counts"] == {
-        "matching": result["checks_executed"],
-        "missing": 0,
+        "matching": result["checks_executed"] - 1,
+        "missing": 1,
         "conflicting": 0,
         "duplicate": 0,
         "uncertain": 0,
@@ -272,8 +272,7 @@ def test_closing_everything_updates_the_status_and_the_checklist(acme, transacti
     for entry in discrepancies(acme, transaction):
         assert acme.get(path).json()["status"] == "discrepancies_open"
         assert decide(acme, entry, "dismissed", "Agreed").status_code == 200
-    # Payments are not checked, so the pack is never called ready.
-    assert acme.get(path).json()["status"] == "in_review"
+    assert acme.get(path).json()["status"] == "ready_for_export"
     assert states(acme, transaction)["invoice"] == "available"
     decide(acme, entry, "under_review")
     assert acme.get(path).json()["status"] == "discrepancies_open"
@@ -392,3 +391,113 @@ def test_a_new_category_is_extracted_without_force(acme, ai, clean):
     ai.answer = CHALLAN
     extract(acme, document_id)
     assert "challan_number" in fields_of(acme, document_id)
+
+
+# --- Payments ----------------------------------------------------------------
+
+PART_PAYMENT = {
+    "payment_date": found("15-12-2026"),
+    "amount_paid": found("Rs. 58,000.00"),
+    "payment_method": found("NEFT"),
+    "invoice_number": found("INV-104"),
+}
+UNMATCHED = {
+    **PART_PAYMENT,
+    "payment_date": found("16-12-2026"),
+    "amount_paid": found("Rs. 1,18,000.00"),
+    "invoice_number": found("INV-140"),
+}
+
+
+def add_payment(account, ai, transaction, pack, answer) -> str:
+    content = PACKS[pack]["payment-proof.pdf"]
+    document_id = add(account, transaction, content, "payment-proof.pdf", "payment_proof")
+    ai.answer = answer
+    status = extract(account, document_id)
+    assert status["processing_status"] in ("completed", "needs_review"), status
+    return document_id
+
+
+def test_a_payment_proof_is_extracted(acme, ai, transaction, db):
+    document_id = add_payment(acme, ai, transaction, "3-part-payment", PART_PAYMENT)
+    fields = fields_of(acme, document_id)
+    assert {name: item["effective_value"] for name, item in fields.items()} == {
+        "document_date": "2026-12-15",
+        "amount_paid": "58000.00",
+        "payment_method": "NEFT",
+        "invoice_number": "INV-104",
+        "reference_number": "ABCDN52026121500",
+    }
+    assert {item["review_status"] for item in fields.values()} == {"unverified"}
+    # The reference was read here. Neither the AI nor the kept run has it, nor the bank details.
+    run = db.extraction_runs.find_one({})
+    for text in (ai.prompts[-1], run["pages"][0]["text"], run["raw_response"]):
+        for private in ("2026121500", "123456789012", "ABCD0123456"):
+            assert private not in text
+
+
+def test_a_part_payment(acme, ai, transaction, clean):
+    payment = add_payment(acme, ai, transaction, "3-part-payment", PART_PAYMENT)
+    result = match(acme, transaction)
+    assert result["summary_total_paid"] == "58000.00"
+    assert result["summary_balance_due"] == "60000.00"
+    [entry] = discrepancies(acme, transaction)
+    assert (entry["rule_code"], entry["severity"]) == ("INV_PAY_BALANCE", "medium")
+    assert entry["source_document_ids"] == [clean["invoice"], payment]
+    assert summary(acme, transaction)["summary_balance_due"] == "60000.00"
+
+
+def test_an_unmatched_payment_until_a_person_corrects_it(acme, ai, transaction, clean):
+    payment = add_payment(acme, ai, transaction, "4-unmatched-payment", UNMATCHED)
+    result = match(acme, transaction)
+    assert result["summary_total_paid"] is None and result["summary_balance_due"] is None
+    [entry] = discrepancies(acme, transaction)
+    assert (entry["rule_code"], entry["severity"]) == ("INV_PAY_NUMBER", "high")
+    assert states(acme, transaction)["payment_proof"] == "mismatch"
+
+    correct(acme, fields_of(acme, payment)["invoice_number"], "INV-104")
+    result = match(acme, transaction)
+    assert result["summary_total_paid"] == "118000.00"
+    assert result["summary_balance_due"] == "0.00"
+
+
+def test_ready_for_export_is_taken_back_when_something_changes(acme, ai, transaction, clean):
+    path = f"/transactions/{transaction['id']}"
+
+    def status():
+        return acme.get(path).json()["status"]
+
+    def ready():
+        match(acme, transaction)
+        return status() == "ready_for_export"
+
+    assert ready()
+    confirm(acme, fields_of(acme, clean["invoice"])["total_amount"])
+    assert status() == "in_review"
+    assert ready()
+    document_id = add(acme, transaction, b"%PDF-1.4 note", "note.pdf", "other")
+    assert status() == "in_review"
+    assert ready()
+    acme.patch(f"/documents/{document_id}/classification", {"category": "contract"})
+    assert status() == "in_review"
+    assert ready()
+    response = acme.patch(path, {"transaction_type": "other"})
+    assert response.json()["status"] == status() == "in_review"
+    assert ready()
+    extract(acme, clean["purchase_order"], force_reextract=True)
+    assert status() == "in_review"
+
+
+def test_closing_the_last_problem_after_a_change_is_not_ready(acme, transaction, mismatch):
+    match(acme, transaction)
+    confirm(acme, fields_of(acme, mismatch["invoice"])["total_amount"])
+    for entry in discrepancies(acme, transaction):
+        decide(acme, entry, "dismissed", "Agreed")
+    assert acme.get(f"/transactions/{transaction['id']}").json()["status"] == "in_review"
+
+
+def test_results_of_the_older_rules_are_out_of_date(acme, transaction, clean, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(match_inputs, "RULES_VERSION", 1)
+        match(acme, transaction)
+    assert summary(acme, transaction)["is_stale"] is True

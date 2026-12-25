@@ -614,6 +614,9 @@ const TOTAL_CHECK = {
 const RUN = {
   matched_at: '2026-12-25T09:00:00Z',
   is_stale: false,
+  summary_invoice_total: '118000.00',
+  summary_total_paid: null,
+  summary_balance_due: null,
   counts: { matching: 7, missing: 0, conflicting: 1, duplicate: 0, uncertain: 0 },
   checks: [{ ...TOTAL_CHECK, key: 'quantity', label: 'Hidden', needs_decision: true }, TOTAL_CHECK],
 }
@@ -696,4 +699,46 @@ test('the checks of an archived transaction can only be read', async () => {
   expect(await screen.findByText(QUANTITY.explanation)).toBeTruthy()
   expect(screen.queryByRole('button', { name: /Run checks/ })).toBeNull()
   expect(screen.queryByRole('button', { name: /Resolve/ })).toBeNull()
+})
+
+test('the payment summary shows what is paid and due, and never a guess', async () => {
+  routes['GET /transactions/t1/validation-summary'] = [200, RUN]
+  open('/transactions/t1')
+  const read = async () => (await screen.findByLabelText('Payment summary')).textContent
+  expect(await read()).toBe('Invoice total₹1,18,000.00PaidNot knownStill dueNot known')
+  cleanup()
+
+  routes['GET /transactions/t1/validation-summary'] = [
+    200,
+    { ...RUN, summary_total_paid: '58000.00', summary_balance_due: '60000.00' },
+  ]
+  open('/transactions/t1')
+  expect(await read()).toBe('Invoice total₹1,18,000.00Paid₹58,000.00Still due₹60,000.00')
+})
+
+test('a payment proof can be extracted and shows its own fields', async () => {
+  const done = { processing_status: 'completed', processed_at: '2026-12-24T09:00:00Z' }
+  const proof = { ...DOCUMENT, category: 'payment_proof' }
+  routes['GET /transactions/t1/documents'] = [200, [proof]]
+  open('/transactions/t1')
+  expect(await screen.findByRole('button', { name: 'Extract fields' })).toBeTruthy()
+  cleanup()
+
+  routes['GET /transactions/t1/documents'] = [200, [{ ...proof, ...done }]]
+  routes['GET /documents/d1/extracted-fields'] = [
+    200,
+    {
+      items: [
+        field('document_date', '2026-12-15'),
+        field('amount_paid', '58000.00', { value_type: 'decimal' }),
+        field('reference_number', 'ABCDN52026121500', { confidence_score: null }),
+      ],
+    },
+  ]
+  open('/transactions/t1')
+  fireEvent.click(await screen.findByRole('button', { name: 'View fields' }))
+  expect(await screen.findByRole('rowheader', { name: 'Payment date' })).toBeTruthy()
+  expect(rowOf('Amount paid').textContent).toContain('₹58,000.00')
+  expect(rowOf('UTR or reference number').textContent).toContain('ABCDN52026121500')
+  expect(screen.queryByRole('rowheader', { name: 'Line items' })).toBeNull()
 })

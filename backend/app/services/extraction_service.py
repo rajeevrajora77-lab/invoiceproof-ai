@@ -1,4 +1,4 @@
-"""Extracts invoices, purchase orders and delivery challans, and stores the result (WF-007).
+"""Extracts the fields of the documents and stores the result (WF-007).
 
 Every attempt is kept in extraction_runs, with the text that was read and the AI's raw answer.
 """
@@ -42,6 +42,7 @@ from app.services import (
 )
 from app.services.document_service import STALE_AFTER
 from app.storage.local import LocalStorage
+from app.validation import payment_reference
 from app.validation.document_fields import KINDS, extracted_as
 from app.validation.invoice_fields import CheckedField, check_document
 from app.validation.suspicion import KnownBuyer
@@ -76,8 +77,8 @@ def start(
     if document["category"] not in KINDS:
         raise BusinessRuleError(
             "EXTRACTION_NOT_SUPPORTED",
-            "Only invoices, purchase orders and delivery challans can be extracted for now. "
-            "Set the category first.",
+            "Only invoices, purchase orders, delivery challans and payment proofs can be extracted "
+            "for now. Set the category first.",
         )
     if document["file_extension"] not in READABLE_EXTENSIONS:
         raise BusinessRuleError(
@@ -134,6 +135,7 @@ def start(
         if document.get("extraction_run_id"):
             _close_interrupted_run(db, organisation_id, document["extraction_run_id"], now)
         run = _runs(db).insert(organisation_id, new_run)
+        transaction_service.reopen_review(db, user, document["transaction_id"])
         _audit(db, user, "extraction_started", document)
     except PyMongoError:
         # Nothing will run, so do not leave the document waiting for it.
@@ -236,14 +238,15 @@ def _extract(
     details: dict[str, Any],
 ) -> list[CheckedField]:
     content = document_service.read_original(storage, document)
-    pages, unread = read_pages(content, document["file_extension"], settings.tessdata_dir)
+    originals, unread = read_pages(content, document["file_extension"], settings.tessdata_dir)
+    # Only these pages may be sent to the AI or kept in extraction_runs.
     pages = [
         replace(
             page,
             text=remove_personal_details(page.text),
             original_order=remove_personal_details(page.original_order),
         )
-        for page in pages
+        for page in originals
     ]
     details["pages"] = [
         {"page_number": page.number, "method": page.method, "text": page.text} for page in pages
@@ -252,7 +255,7 @@ def _extract(
     kind = KINDS[category]
     details["raw_response"] = provider.complete_json(kind.prompt, user_prompt(pages))
     proposal = kind.proposal.model_validate_json(details["raw_response"])
-    return check_document(
+    fields = check_document(
         kind.rules,
         proposal,
         pages,
@@ -260,6 +263,9 @@ def _extract(
         settings.rounding_tolerance_inr,
         known_buyer,
     )
+    if payment_reference.FIELD in kind.rules.read_locally:
+        fields.append(payment_reference.read_reference(originals))
+    return fields
 
 
 def _is_current(db: Database, run: dict) -> bool:

@@ -1,8 +1,8 @@
 # InvoiceProof AI backend
 
-FastAPI and MongoDB service. It covers `API-001` to `API-022` of
+FastAPI and MongoDB service. It covers `API-001` to `API-030` of
 [the API design](../docs/technical/api-design.md): health check, registration, login, buyers,
-transactions, document upload and AI extraction of invoices.
+transactions, document upload, AI extraction, review and matching of documents and payments.
 
 ## Run it on Windows (PowerShell)
 
@@ -51,7 +51,9 @@ Everything else works without this step.
 Try it with the made-up invoices in `sample-data/invoices/`. `python -m scripts.make_sample_invoices`
 creates them again. To try matching, upload the three files of one folder in `sample-data/packs/`
 with the right categories: `1-clean` has no problems, and `2-quantity-mismatch` has an invoice for 120
-bolts when 100 were ordered and delivered (`python -m scripts.make_sample_packs`). Create the
+bolts when 100 were ordered and delivered. `3-part-payment` and `4-unmatched-payment` also have a
+payment proof: one pays 58,000 of 1,18,000, the other pays another invoice
+(`python -m scripts.make_sample_packs`). Create the
 transaction with the buyer "ABC Industries". The text of an extracted document is sent to the AI service, so use synthetic
 documents only.
 
@@ -146,6 +148,11 @@ calls a real AI service.
   an invoice or challan does not print is not flagged.
 - A document keeps `extracted_category`. If its category changes later, it can be extracted again
   without `force_reextract`, and its old fields are not used.
+- Payment proofs are extracted too: date, amount, method, the invoice they mention, and the UTR or
+  other reference number. The reference looks like a bank account number, so `redaction.py` removes
+  it before the text goes to the AI service, and nothing in that filter was relaxed. Python reads the
+  reference on the server instead, next to its label (`app/validation/payment_reference.py`). Without
+  a known label, or with two different references, the field is flagged for review.
 - Invoices that were extracted before `po_number` existed need **Extract again** once.
 
 ### Confirm and correct (API-023 and API-024)
@@ -190,15 +197,32 @@ calls a real AI service.
 - `PATCH /discrepancies/{id}` needs a note for `resolved` and `dismissed`. With an old `version` it
   answers `409 DISCREPANCY_CHANGED`. Each decision is in `audit_logs`, and is undone if that fails.
 - `is_stale` in the summary means that a document, field or buyer changed after the run.
-- The transaction is `discrepancies_open` or `in_review`. It is never `ready_for_export` yet, because
-  payments are not checked. For the same reason the paid and due amounts are `null`.
+- A payment counts only if its invoice number is this invoice's. An equal amount alone proves nothing:
+  a proof that names no invoice is `uncertain` until a person enters the number in its fields. One for
+  another invoice is an unmatched payment (high) and is not counted.
+- The due amount is the invoice total minus the payments, within `ROUNDING_TOLERANCE_INR`. Part payment
+  is medium, because it can be TDS, and paying too much is high. A payment before the invoice date is
+  low, because it can be an advance.
+- Two files with the same payment reference are not added up. Neither are two with the same amount and
+  date when a reference is missing.
+- The paid and due amounts are `null`, never zero, when there is no proof for this invoice, or a proof
+  or its values are still in doubt.
+- The transaction is `discrepancies_open` while a problem is open. Without one it is
+  `ready_for_export`, also when nothing is paid yet, and it goes back to `in_review` when a document,
+  a field or the transaction type changes.
+- Results from before payments were checked are shown as out of date. Run the checks again.
 
 ## Known limitations
 
-- Payment matching and PDF export are not built yet.
+- PDF export is not built yet.
+- Payments are read from their proofs each time. The `payment_entries` collection of the database
+  design is not used, and a payment cannot be typed in without a proof.
+- The payer and payee of a payment are not compared, and one payment for several invoices cannot be
+  split. The same proof used in two transactions is only noticed if it is the same file.
+- A change to the buyer marks the checks as out of date, but does not take `ready_for_export` back.
 - Units are not stored, so 100 Nos and 100 Kg count as the same quantity.
 - Contracts and acceptance records are only checked for being there.
-- Invoices, purchase orders and delivery challans are extracted, from PDF, JPG and PNG files of up to
+- Invoices, purchase orders, delivery challans and payment proofs are extracted, from PDF, JPG and PNG files of up to
   20 pages. Spreadsheets are not.
 - A correction does not change the review reasons or the shown tax total. Run the matching checks to
   see whether the corrected values add up. The review reasons stay as the record of why a field was flagged.

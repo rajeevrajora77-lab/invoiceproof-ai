@@ -80,6 +80,7 @@ def upload(
         storage.discard(key)
         raise
     _audit(db, user, "document_uploaded", document)
+    transaction_service.reopen_review(db, user, transaction["_id"])
     checklist_service.refresh(db, transaction)
     return _with_duplicate_flag(db, organisation_id, [document])[0]
 
@@ -132,6 +133,7 @@ def update_category(db: Database, user: dict, document_id: str, category: Docume
     if previous != changes:
         current = _documents(db).update(organisation_id, current["_id"], changes)
         _audit(db, user, "category_updated", current, previous_value=previous, new_value=changes)
+        transaction_service.reopen_review(db, user, transaction["_id"])
         checklist_service.refresh(db, transaction)
     return _with_duplicate_flag(db, organisation_id, [current])[0]
 

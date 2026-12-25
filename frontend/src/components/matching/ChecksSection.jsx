@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { useAuth } from '../../context/AuthContext'
-import { DOCUMENT_CATEGORIES, formatDateTime, OUTCOMES } from '../../format'
+import { DOCUMENT_CATEGORIES, formatDateTime, formatMoney, OUTCOMES } from '../../format'
 import ErrorBanner from '../common/ErrorBanner'
 import StatusBadge from '../common/StatusBadge'
 import { PRIMARY_BUTTON } from '../common/styles'
@@ -91,8 +91,8 @@ export default function ChecksSection({ transaction, documents, readOnly, onChan
         )}
       </div>
       <p className="mb-3 text-sm text-slate-700">
-        Compares the purchase order, invoice and delivery challans. Units such as Nos or Kg are not
-        compared, and payments are not checked yet.
+        Compares the purchase order, invoice, delivery challans and payment proofs. Units such as Nos
+        or Kg are not compared.
       </p>
       <ErrorBanner error={error} />
       {!data && !error && <p role="status">Loading checks…</p>}
@@ -107,6 +107,7 @@ export default function ChecksSection({ transaction, documents, readOnly, onChan
       {data && <Checklist checklist={data.checklist} />}
       {hasRun && (
         <>
+          <PaymentSummary summary={data.summary} currency={transaction.currency} />
           <dl className="my-4 flex flex-wrap gap-3 text-sm">
             {Object.entries(OUTCOMES).map(([outcome, label]) => (
               <div
@@ -171,6 +172,30 @@ export default function ChecksSection({ transaction, documents, readOnly, onChan
         </>
       )}
     </section>
+  )
+}
+
+function PaymentSummary({ summary, currency }) {
+  const amounts = {
+    'Invoice total': summary.summary_invoice_total,
+    Paid: summary.summary_total_paid,
+    'Still due': summary.summary_balance_due,
+  }
+  return (
+    <dl
+      aria-label="Payment summary"
+      className="mt-4 flex flex-wrap gap-x-10 gap-y-2 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm"
+    >
+      {Object.entries(amounts).map(([label, amount]) => (
+        <div key={label}>
+          <dt className="text-slate-600">{label}</dt>
+          {/* Null means that it is not certain. It never means zero. */}
+          <dd className="font-semibold">
+            {amount === null ? 'Not known' : formatMoney(amount, currency)}
+          </dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 

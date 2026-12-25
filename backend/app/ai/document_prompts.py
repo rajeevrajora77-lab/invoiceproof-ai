@@ -8,6 +8,7 @@ import json
 from app.processing.pdf_parser import PageText
 from app.schemas.extraction import (
     DeliveryChallanProposal,
+    PaymentProofProposal,
     PurchaseOrderProposal,
 )
 
@@ -63,6 +64,16 @@ DELIVERY_CHALLAN_PROMPT = build_prompt(
 - line_items: one entry per delivered row, in order. "quantity" is the quantity delivered. "rate"
   and "amount" are null when no price is printed. Leave out total rows.""",
     DeliveryChallanProposal,
+)
+PAYMENT_PROOF_PROMPT = build_prompt(
+    "payment proof, such as a bank transfer receipt, UPI receipt or cheque",
+    """\
+- payment_date: the date the money was paid, not a printing, statement, invoice or due date.
+- amount_paid: the amount transferred, not an account balance, a bank charge or an invoice total.
+- payment_method: the method as printed, for example "NEFT", "RTGS", "IMPS", "UPI" or "Cheque".
+- invoice_number: the invoice that was paid, only if the document mentions it, for example in the
+  remarks. If it mentions several invoices, use null. Never a transaction, UTR or cheque number.""",
+    PaymentProofProposal,
 )
 
 

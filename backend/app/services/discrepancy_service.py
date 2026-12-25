@@ -11,7 +11,7 @@ from pymongo.database import Database
 from app.core.errors import AppError, ConflictError, NotFoundError
 from app.db.repository import TenantRepository, utc_now
 from app.schemas.matching import DiscrepancyStatus, DiscrepancyUpdate, Severity
-from app.services import audit_service, checklist_service, transaction_service
+from app.services import audit_service, checklist_service, match_inputs, transaction_service
 from app.validation.matching import Check
 
 CLOSED = {DiscrepancyStatus.RESOLVED, DiscrepancyStatus.DISMISSED}
@@ -193,7 +193,8 @@ def update(db: Database, user: dict, discrepancy_id: str, request: DiscrepancyUp
             organisation_id, current["_id"], restored, only_if={"version": updated["version"]}
         )
         raise
-    transaction_service.apply_discrepancies(db, user, transaction["_id"])
+    is_current = match_inputs.is_current(db, organisation_id, transaction)
+    transaction_service.apply_discrepancies(db, user, transaction["_id"], is_current=is_current)
     checklist_service.refresh(db, transaction)
     return updated
 

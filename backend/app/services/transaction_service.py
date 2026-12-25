@@ -125,6 +125,8 @@ def update(db: Database, user: dict, transaction_id: str, payload: TransactionUp
         raise _archived_error()
     if "transaction_type" in changes:
         checklist_service.refresh(db, updated)
+        reopen_review(db, user, current["_id"])
+        updated = get(db, organisation_id, transaction_id)
     _audit(
         db,
         user,
@@ -138,8 +140,19 @@ def update(db: Database, user: dict, transaction_id: str, payload: TransactionUp
 
 def mark_in_review(db: Database, user: dict, transaction_id: ObjectId) -> None:
     """Move a draft on once a document was extracted. Any other status stays as it is."""
+    _move_to_review(db, user, transaction_id, TransactionStatus.DRAFT)
+
+
+def reopen_review(db: Database, user: dict, transaction_id: ObjectId) -> None:
+    """Take "ready_for_export" back, because a document or field changed after the checks."""
+    _move_to_review(db, user, transaction_id, TransactionStatus.READY_FOR_EXPORT)
+
+
+def _move_to_review(
+    db: Database, user: dict, transaction_id: ObjectId, before: TransactionStatus
+) -> None:
     changes = {"status": TransactionStatus.IN_REVIEW.value}
-    previous = {"status": TransactionStatus.DRAFT.value}
+    previous = {"status": before.value}
     updated = _transactions(db).update(
         user["organisation_id"],
         transaction_id,
@@ -158,18 +171,26 @@ def mark_in_review(db: Database, user: dict, transaction_id: ObjectId) -> None:
 
 
 def apply_discrepancies(
-    db: Database, user: dict, transaction_id: ObjectId, summary: dict[str, Any] | None = None
+    db: Database,
+    user: dict,
+    transaction_id: ObjectId,
+    *,
+    is_current: bool,
+    summary: dict[str, Any] | None = None,
 ) -> dict:
     """Set the status from the open discrepancies, and save new summary amounts if given.
 
-    "ready_for_export" is never set here, because payments are not checked yet.
+    Without open ones it is ready for export, but only while the last run is_current.
     """
     organisation_id = user["organisation_id"]
     in_transaction = {"transaction_id": transaction_id}
     is_open = TenantRepository(db, "discrepancies").find_one(
         organisation_id, {**in_transaction, **OPEN_DISCREPANCY}
     )
-    status = TransactionStatus.DISCREPANCIES_OPEN if is_open else TransactionStatus.IN_REVIEW
+    if is_open:
+        status = TransactionStatus.DISCREPANCIES_OPEN
+    else:
+        status = TransactionStatus.READY_FOR_EXPORT if is_current else TransactionStatus.IN_REVIEW
     current = get(db, organisation_id, str(transaction_id))
     changes = {"status": status.value, **(summary or {})}
     changes = {key: value for key, value in changes.items() if current[key] != value}

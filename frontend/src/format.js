@@ -43,6 +43,7 @@ export const EXTRACTABLE_CATEGORIES = {
   purchase_order: 'PO date',
   invoice: 'Invoice date',
   delivery_challan: 'Challan date',
+  payment_proof: 'Payment date',
 }
 
 export const OUTCOMES = {
@@ -61,6 +62,9 @@ export const EXTRACTED_FIELDS = {
   document_date: 'Document date',
   delivery_date: 'Delivery date',
   due_date: 'Due date',
+  amount_paid: 'Amount paid',
+  payment_method: 'Payment method',
+  reference_number: 'UTR or reference number',
   seller_name: 'Seller name',
   seller_gstin: 'Seller GSTIN',
   buyer_name: 'Buyer name',
@@ -94,6 +98,7 @@ export const REVIEW_REASONS = {
   other_date: 'Printed next to a different label, such as due, PO or delivery date',
   negative_sign: 'Printed with a minus sign, brackets or Cr. Check whether it is negative',
   percentage: 'This looks like a tax rate, not an amount',
+  several_references: 'More than one reference number is printed. Check which one is right',
 }
 
 /** Turn a typed amount such as "₹ 2,36,000.50" into the decimal string the API expects. */

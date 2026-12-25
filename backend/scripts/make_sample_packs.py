@@ -57,6 +57,23 @@ def challan(rows: list[tuple], number: str = "DC-88") -> bytes:
     return _pdf(header, ("Description", "Quantity"), rows, [])
 
 
+def payment(amount: str, invoice_number: str, utr: str, date: str) -> bytes:
+    """A bank receipt. Its account number and IFSC must never reach the AI service."""
+    header = [
+        "FUNDS TRANSFER RECEIPT",
+        f"From: {BUYER[0]}",
+        f"To: {SELLER[0]}",
+        "Beneficiary A/c No: 123456789012",
+        "IFSC: ABCD0123456",
+        "Payment Mode: NEFT",
+        f"Transaction Date: {date}",
+        f"UTR No: {utr}",
+        f"Amount: Rs. {amount}",
+        f"Remarks: Payment for Invoice No: {invoice_number}",
+    ]
+    return _pdf(header, (), [], [])
+
+
 def _pdf(header: list[str], headings: tuple, rows: list[tuple], totals: list[tuple]) -> bytes:
     pdf = pymupdf.open()
     page = pdf.new_page()
@@ -91,18 +108,29 @@ ORDER_TOTALS = _totals("1,00,000.00", "9,000.00", "1,18,000.00")
 OVERBILLED = [("Steel bolts M8", "120", "1,000.00", "1,20,000.00")]
 OVERBILLED_TOTALS = _totals("1,20,000.00", "10,800.00", "1,41,600.00")
 
+AGREED = {
+    "purchase-order.pdf": purchase_order(ORDERED, ORDER_TOTALS),
+    "invoice.pdf": invoice(ORDERED, ORDER_TOTALS),
+    "delivery-challan.pdf": challan([("Steel bolts M8", "100")]),
+}
 PACKS = {
     # Everything agrees.
-    "1-clean": {
-        "purchase-order.pdf": purchase_order(ORDERED, ORDER_TOTALS),
-        "invoice.pdf": invoice(ORDERED, ORDER_TOTALS),
-        "delivery-challan.pdf": challan([("Steel bolts M8", "100")]),
-    },
+    "1-clean": AGREED,
     # Ordered 100, billed 120, delivered 100.
     "2-quantity-mismatch": {
         "purchase-order.pdf": purchase_order(ORDERED, ORDER_TOTALS),
         "invoice.pdf": invoice(OVERBILLED, OVERBILLED_TOTALS),
         "delivery-challan.pdf": challan([("Steel bolts M8", "100")]),
+    },
+    # 58,000 of 1,18,000 is paid.
+    "3-part-payment": {
+        **AGREED,
+        "payment-proof.pdf": payment("58,000.00", "INV-104", "ABCDN52026121500", "15-12-2026"),
+    },
+    # The payment is for another invoice.
+    "4-unmatched-payment": {
+        **AGREED,
+        "payment-proof.pdf": payment("1,18,000.00", "INV-140", "ABCDN52026121600", "16-12-2026"),
     },
 }
 

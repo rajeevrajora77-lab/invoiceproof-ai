@@ -160,7 +160,8 @@ _DATE = r"[ .]*(?:dated|date|dt)(?![a-z])(?:[ ]*(?:&|and)[ ]*time)?"
 _DATE_LABEL = re.compile(
     r"(?<![a-z])(?:"
     rf"(?P<due>(?:payment[ ]+)?(?:due|payable|pay)(?![a-z])(?:{_DATE}|[ ]+(?:by|on|before))*"
-    rf"|payment{_DATE}|date[ ]+due)"
+    r"|date[ ]+due)"
+    rf"|(?P<payment>payment{_DATE})"
     rf"|(?P<order>(?:p\.?[ ]?o\.?|(?:purchase[ ]+|buyer'?s?[ ]+|customer'?s?[ ]+)?order){_DATE}"
     r"|date[ ]+of[ ]+order)"
     r"|(?P<delivery>(?:delivery(?:[ ]+(?:note|challan))?|challan|d\.?c\.?|di?e?spatch|shipment"
@@ -184,7 +185,9 @@ _MAX_COLUMN_SHIFT = 15
 # The labels that fit each date field. A plain "Date" is the date of the document itself.
 _OWN_DATE_LABELS = {
     "invoice": {"invoice", "plain"},
-    "due": {"due"},
+    # Invoices also print the due date as "Payment date".
+    "due": {"due", "payment"},
+    "payment": {"payment", "plain"},
     # "Issue date" is read as an invoice label, and an order has no invoice date of its own.
     "order": {"order", "invoice", "plain"},
     "challan": {"delivery", "plain"},

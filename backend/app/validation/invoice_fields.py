@@ -13,6 +13,7 @@ from app.processing.pdf_parser import PageText
 from app.schemas.extraction import (
     DeliveryChallanProposal,
     InvoiceProposal,
+    PaymentProofProposal,
     ProposedField,
     ProposedLineItem,
     PurchaseOrderProposal,
@@ -31,7 +32,7 @@ from app.validation.parsing import (
 from app.validation.printed_totals import PrintedTotals
 from app.validation.suspicion import KnownBuyer
 
-Proposal = InvoiceProposal | PurchaseOrderProposal | DeliveryChallanProposal
+Proposal = InvoiceProposal | PurchaseOrderProposal | DeliveryChallanProposal | PaymentProofProposal
 
 
 @dataclass
@@ -75,6 +76,10 @@ def date_field(proposed: str, name: str) -> Scalar:
     return (proposed, name, "date", _parse_iso_date)
 
 
+def money_field(name: str) -> Scalar:
+    return (name, name, "decimal", parse_money)
+
+
 PARTIES: list[Scalar] = [
     ("seller_name", "seller_name", "string", _parse_text),
     ("seller_gstin", "seller_gstin", "string", _parse_gstin),
@@ -105,10 +110,14 @@ class DocumentRules:
     optional: frozenset[str]
     issuer: str = "seller"
     has_prices: bool = True
+    has_rows: bool = True
+    # Fields that are read on the server and never by the AI.
+    read_locally: tuple[str, ...] = ()
 
     @property
     def field_names(self) -> list[str]:
-        return [name for _, name, _, _ in self.scalars] + ["line_items"]
+        names = [name for _, name, _, _ in self.scalars]
+        return [*names, *self.read_locally, *(["line_items"] if self.has_rows else [])]
 
 
 INVOICE = DocumentRules(
@@ -150,11 +159,12 @@ def check_document(
         )
         for proposed, name, value_type, parse in rules.scalars
     }
-    fields["line_items"] = _check_line_items(proposal, pages, tolerance, rules.has_prices)
+    if rules.has_rows:
+        fields["line_items"] = _check_line_items(proposal, pages, tolerance, rules.has_prices)
     # Before the tax is added up, so that a suspicious part is never added.
     _flag_suspicious(fields, pages, known_buyer, rules)
     for name in ("seller_gstin", "buyer_gstin"):
-        if fields[name].value and not is_gstin(fields[name].value):
+        if name in fields and fields[name].value and not is_gstin(fields[name].value):
             fields[name].flag(ReviewReason.INVALID_GSTIN)
     if rules.has_prices:
         _check_amounts(fields, pages, tolerance)

@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import IntEnum
+from itertools import combinations
 from typing import Any
 
 from app.schemas.document import DocumentCategory
@@ -20,17 +21,18 @@ RATE_TOLERANCE = Decimal("0.01")
 PO = DocumentCategory.PURCHASE_ORDER.value
 INVOICE = DocumentCategory.INVOICE.value
 CHALLAN = DocumentCategory.DELIVERY_CHALLAN.value
+PAYMENT = DocumentCategory.PAYMENT_PROOF.value
 NAMES = {
     PO: "purchase order",
     INVOICE: "invoice",
     CHALLAN: "delivery challan",
     "contract": "contract",
     "acceptance_record": "acceptance record",
-    "payment_proof": "payment proof",
+    PAYMENT: "payment proof",
     "other": "document",
 }
 # Fields that no check uses. A doubt about them is shown with the document only.
-UNUSED_FIELDS = {"due_date"}
+UNUSED_FIELDS = {"due_date", "payment_method"}
 FIELD_LABELS = {
     "document_date": "Document date",
     "po_number": "PO number",
@@ -104,7 +106,10 @@ class Check:
 @dataclass
 class Result:
     checks: list[Check]
+    # Null when the amount is not known for certain.
     invoice_total: Decimal | None
+    total_paid: Decimal | None = None
+    balance_due: Decimal | None = None
 
 
 def run_checks(
@@ -117,7 +122,7 @@ def run_checks(
         by_category[document.category].append(document)
     checks += _missing_documents(by_category, required)
 
-    comparable = [item for item in unique if item.category in (PO, INVOICE, CHALLAN)]
+    comparable = [item for item in unique if item.category in (PO, INVOICE, CHALLAN, PAYMENT)]
     for document in comparable:
         checks += _document_checks(document, buyer, tolerance)
 
@@ -132,7 +137,10 @@ def run_checks(
         checks += _invoice_and_challans(invoice, challans)
 
     total = invoice.get("total_amount") if invoice else Value()
-    return Result(checks, total.value if total.state <= State.UNREVIEWED else None)
+    result = Result(checks, total.value if total.state <= State.UNREVIEWED else None)
+    if invoice:
+        _invoice_and_payments(result, invoice, by_category[PAYMENT], tolerance)
+    return result
 
 
 # --- Which documents can be compared -----------------------------------------
@@ -256,6 +264,8 @@ def _document_checks(document: Document, buyer: Buyer, tolerance: Decimal) -> li
                 documents=[document.id],
             )
         )
+    if document.category == PAYMENT:
+        return checks
     known = {
         "buyer_name": Value(buyer.name, State.REVIEWED),
         "buyer_gstin": Value(buyer.gstin, State.REVIEWED),
@@ -677,7 +687,202 @@ def _delivered_quantity(make: "_ItemChecks", billed: Item, delivered: Item) -> C
     )
 
 
-# --- Shared by both comparisons ----------------------------------------------
+# --- Invoice and payment proofs ----------------------------------------------
+
+
+def _invoice_and_payments(
+    result: Result, invoice: Document, payments: list[Document], tolerance: Decimal
+) -> None:
+    """Add the checks, and the paid and due amounts if every payment is settled."""
+    readable = [payment for payment in payments if payment.problem is None]
+    links = {payment.id: _payment_link(invoice, payment) for payment in readable}
+    result.checks += links.values()
+    # A payment for another invoice is reported and left out. Any other one may still count.
+    own = [
+        payment
+        for payment in payments
+        if payment.problem or links[payment.id].outcome is not Outcome.CONFLICTING
+    ]
+    linked = [
+        payment
+        for payment in own
+        if payment.problem is None and links[payment.id].outcome is Outcome.MATCHING
+    ]
+    result.checks += [_payment_date(invoice, payment) for payment in linked]
+    repeated = _same_payment([payment for payment in own if payment.problem is None])
+    if repeated:
+        result.checks.append(repeated)
+
+    total = invoice.get("total_amount")
+    amounts = [payment.get("amount_paid") for payment in linked]
+    numbers = [document.get("invoice_number") for document in (invoice, *linked)]
+    check = _new(
+        "INV_PAY_BALANCE",
+        "all",
+        "Payments and the invoice total",
+        [invoice, *linked],
+        [total, *amounts, *numbers],
+    )
+    check.values = [
+        _shown("Invoice total", invoice, total.value, total.page_number, "money"),
+        *(
+            _shown(f"Paid: {payment.name}", payment, amount.value, amount.page_number, "money")
+            for payment, amount in zip(linked, amounts, strict=True)
+        ),
+    ]
+    result.checks.append(check)
+    if not own:
+        which = "for this invoice " if payments else ""
+        check.outcome = Outcome.MISSING
+        check.explanation = (
+            f"No payment proof {which}was uploaded, so it is not known what is paid."
+        )
+        return
+    unsettled = [payment.name for payment in own if payment not in linked]
+    # Without its reference number, one payment could be counted twice.
+    if len(linked) > 1:
+        unsettled += [
+            payment.name
+            for payment in linked
+            if payment.get("reference_number").state >= State.DOUBTFUL
+        ]
+    if repeated or unsettled:
+        check.outcome = Outcome.UNCERTAIN
+        check.explanation = "The payments were not added up, because some may be the same payment."
+        if unsettled:
+            check.explanation = (
+                f"The paid amount is not known until these are settled: {', '.join(unsettled)}."
+            )
+        return
+    if _is_open(check, [total, *amounts]):
+        return
+    paid = sum(amount.value for amount in amounts)
+    due = total.value - paid
+    result.total_paid, result.balance_due = paid, due
+    if abs(due) <= tolerance:
+        check.explanation = "The payments add up to the invoice total."
+    elif due > 0:
+        _conflict(
+            check,
+            DiscrepancyType.MISMATCH,
+            Severity.MEDIUM,
+            f"{_money(paid)} of {_money(total.value)} is paid, so {_money(due)} is still due. "
+            "This can be part payment, or a deduction such as TDS.",
+        )
+    else:
+        _conflict(
+            check,
+            DiscrepancyType.MISMATCH,
+            Severity.HIGH,
+            f"The payments ({_money(paid)}) are {_money(-due)} above the invoice total "
+            f"({_money(total.value)}).",
+        )
+
+
+def _payment_link(invoice: Document, payment: Document) -> Check:
+    """Tell whether the payment is for this invoice. An equal amount alone proves nothing."""
+    own, mentioned = invoice.get("invoice_number"), payment.get("invoice_number")
+    check = _new(
+        "INV_PAY_NUMBER",
+        str(payment.id),
+        f"Invoice paid by {payment.name}",
+        [invoice, payment],
+        [own, mentioned],
+    )
+    check.values = [
+        _shown(f"{_short(document)}: Invoice number", document, value.value, value.page_number)
+        for document, value in ((invoice, own), (payment, mentioned))
+    ]
+    if mentioned.value is None and mentioned.state <= State.UNREVIEWED and own.value is not None:
+        return _doubt(
+            check,
+            Severity.MEDIUM,
+            f"{payment.name} does not say which invoice it paid, so it is not counted. If it paid "
+            "this invoice, enter the invoice number in its fields. If not, change its category.",
+        )
+    if _is_open(check, [own, mentioned]):
+        return check
+    if _code(own.value) == _code(mentioned.value):
+        check.explanation = "The payment is for this invoice."
+        return check
+    return _conflict(
+        check,
+        DiscrepancyType.MISMATCH,
+        Severity.HIGH,
+        f"Unmatched payment: {payment.name} is for invoice {mentioned.value}, but this invoice is "
+        f"{own.value}. It is not counted as paid.",
+    )
+
+
+def _payment_date(invoice: Document, payment: Document) -> Check:
+    issued, paid = invoice.get("document_date"), payment.get("document_date")
+    check = _new(
+        "PAYMENT_DATE_ORDER",
+        str(payment.id),
+        f"Payment date of {payment.name}",
+        [invoice, payment],
+        [issued, paid],
+    )
+    check.values = [
+        _shown("Invoice date", invoice, issued.value, issued.page_number, "date"),
+        _shown("Payment date", payment, paid.value, paid.page_number, "date"),
+    ]
+    if _is_open(check, [issued, paid]):
+        return check
+    if issued.value <= paid.value:
+        check.explanation = "The payment is not earlier than the invoice."
+        return check
+    return _conflict(
+        check,
+        DiscrepancyType.DATE_CONFLICT,
+        Severity.LOW,
+        f"The payment is dated {paid.value}, before the invoice of {issued.value}. "
+        "This can be an advance.",
+    )
+
+
+def _same_payment(payments: list[Document]) -> Check | None:
+    """Two different files can prove one payment, which must not be counted twice."""
+    same_reference, look_alike = {}, {}
+    for left, right in combinations(payments, 2):
+        codes = [_code(item.get("reference_number").value or "") for item in (left, right)]
+        if all(codes):
+            if codes[0] == codes[1]:
+                same_reference |= {left.id: left, right.id: right}
+        elif all(
+            left.get(name).value is not None and left.get(name).value == right.get(name).value
+            for name in ("amount_paid", "document_date")
+        ):
+            look_alike |= {left.id: left, right.id: right}
+    same = list((same_reference or look_alike).values())
+    if not same:
+        return None
+    references = [payment.get("reference_number") for payment in same]
+    check = _new("SAME_PAYMENT", "all", "One file for each payment", same, references)
+    check.values = [
+        _shown(f"Reference: {payment.name}", payment, value.value, value.page_number)
+        for payment, value in zip(same, references, strict=True)
+    ]
+    advice = "Correct the number, or change the category of the file that should not count."
+    if same_reference:
+        _doubt(
+            check,
+            Severity.HIGH,
+            "Different files have the same payment reference, so the payments were not added up. "
+            + advice,
+            DiscrepancyType.DUPLICATE,
+        )
+        check.outcome = Outcome.DUPLICATE
+        return check
+    return _doubt(
+        check,
+        Severity.MEDIUM,
+        "These payments have the same amount and date, and a reference number is missing. They may "
+        f"be one payment, so they were not added up. {advice}",
+    )
+
+
+# --- Shared by the comparisons -----------------------------------------------
 
 
 @dataclass
@@ -962,7 +1167,7 @@ def _title(category: str) -> str:
 
 
 def _short(document: Document) -> str:
-    return {PO: "PO", INVOICE: "Invoice", CHALLAN: "Challan"}[document.category]
+    return {PO: "PO", INVOICE: "Invoice", CHALLAN: "Challan", PAYMENT: "Payment"}[document.category]
 
 
 def _field_label(name: str) -> str:
