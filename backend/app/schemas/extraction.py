@@ -53,12 +53,14 @@ class ProposedLineItems(_Proposal):
 # Models often write null for a whole field that is absent.
 _NullAsEmpty = BeforeValidator(lambda value: {} if value is None else value)
 _Field = Annotated[ProposedField, _NullAsEmpty]
+_LineItems = Annotated[ProposedLineItems, _NullAsEmpty]
 
 
 class InvoiceProposal(_Proposal):
     """Strict shape of the AI's answer. An answer that does not fit is rejected whole."""
 
     invoice_number: _Field = ProposedField()
+    po_number: _Field = ProposedField()
     invoice_date: _Field = ProposedField()
     due_date: _Field = ProposedField()
     seller_name: _Field = ProposedField()
@@ -71,7 +73,36 @@ class InvoiceProposal(_Proposal):
     igst_amount: _Field = ProposedField()
     tax_amount: _Field = ProposedField()
     total_amount: _Field = ProposedField()
-    line_items: Annotated[ProposedLineItems, _NullAsEmpty] = ProposedLineItems()
+    line_items: _LineItems = ProposedLineItems()
+
+
+class PurchaseOrderProposal(_Proposal):
+    po_number: _Field = ProposedField()
+    po_date: _Field = ProposedField()
+    seller_name: _Field = ProposedField()
+    seller_gstin: _Field = ProposedField()
+    buyer_name: _Field = ProposedField()
+    buyer_gstin: _Field = ProposedField()
+    taxable_amount: _Field = ProposedField()
+    cgst_amount: _Field = ProposedField()
+    sgst_amount: _Field = ProposedField()
+    igst_amount: _Field = ProposedField()
+    tax_amount: _Field = ProposedField()
+    total_amount: _Field = ProposedField()
+    line_items: _LineItems = ProposedLineItems()
+
+
+class DeliveryChallanProposal(_Proposal):
+    challan_number: _Field = ProposedField()
+    challan_date: _Field = ProposedField()
+    delivery_date: _Field = ProposedField()
+    po_number: _Field = ProposedField()
+    invoice_number: _Field = ProposedField()
+    seller_name: _Field = ProposedField()
+    seller_gstin: _Field = ProposedField()
+    buyer_name: _Field = ProposedField()
+    buyer_gstin: _Field = ProposedField()
+    line_items: _LineItems = ProposedLineItems()
 
 
 # --- What the API returns ----------------------------------------------------

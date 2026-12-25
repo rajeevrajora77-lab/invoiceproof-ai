@@ -1,4 +1,4 @@
-"""Turns the AI's proposal into checked invoice fields.
+"""Turns the AI's proposal into checked fields. document_fields.py adds the other documents.
 
 The AI only points at printed text. This module keeps a value only if that text really is in
 the document, converts it, does all the arithmetic, and lists what a person should review.
@@ -10,7 +10,14 @@ from decimal import Decimal
 from typing import Any
 
 from app.processing.pdf_parser import PageText
-from app.schemas.extraction import InvoiceProposal, ProposedField, ProposedLineItem, ReviewReason
+from app.schemas.extraction import (
+    DeliveryChallanProposal,
+    InvoiceProposal,
+    ProposedField,
+    ProposedLineItem,
+    PurchaseOrderProposal,
+    ReviewReason,
+)
 from app.validation import printed_totals, suspicion
 from app.validation.parsing import (
     amount_pattern,
@@ -23,6 +30,8 @@ from app.validation.parsing import (
 )
 from app.validation.printed_totals import PrintedTotals
 from app.validation.suspicion import KnownBuyer
+
+Proposal = InvoiceProposal | PurchaseOrderProposal | DeliveryChallanProposal
 
 
 @dataclass
@@ -55,14 +64,24 @@ def _parse_iso_date(text: str) -> str | None:
 
 
 # (name in the proposal, name in the database, value type, parser)
-_SCALARS: list[tuple[str, str, str, Callable[[str], Any]]] = [
-    ("invoice_number", "invoice_number", "string", _parse_text),
-    ("invoice_date", "document_date", "date", _parse_iso_date),
-    ("due_date", "due_date", "date", _parse_iso_date),
+Scalar = tuple[str, str, str, Callable[[str], Any]]
+
+
+def text_field(name: str) -> Scalar:
+    return (name, name, "string", _parse_text)
+
+
+def date_field(proposed: str, name: str) -> Scalar:
+    return (proposed, name, "date", _parse_iso_date)
+
+
+PARTIES: list[Scalar] = [
     ("seller_name", "seller_name", "string", _parse_text),
     ("seller_gstin", "seller_gstin", "string", _parse_gstin),
     ("buyer_name", "buyer_name", "string", _parse_text),
     ("buyer_gstin", "buyer_gstin", "string", _parse_gstin),
+]
+AMOUNTS: list[Scalar] = [
     ("taxable_amount", "taxable_value", "decimal", parse_money),
     ("cgst_amount", "cgst_amount", "decimal", parse_money),
     ("sgst_amount", "sgst_amount", "decimal", parse_money),
@@ -71,7 +90,40 @@ _SCALARS: list[tuple[str, str, str, Callable[[str], Any]]] = [
     ("total_amount", "total_amount", "decimal", parse_money),
 ]
 # An invoice has either CGST and SGST, or IGST, so a missing one is not a problem by itself.
-_TAX_PARTS = ("cgst_amount", "sgst_amount", "igst_amount")
+TAX_PARTS = ("cgst_amount", "sgst_amount", "igst_amount")
+
+
+@dataclass(frozen=True)
+class DocumentRules:
+    """What differs between the kinds of documents."""
+
+    scalars: list[Scalar]
+    # Field and kind, as suspicion.py names them.
+    numbers: dict[str, str]
+    dates: dict[str, str]
+    # An absent one is not a problem by itself.
+    optional: frozenset[str]
+    issuer: str = "seller"
+    has_prices: bool = True
+
+    @property
+    def field_names(self) -> list[str]:
+        return [name for _, name, _, _ in self.scalars] + ["line_items"]
+
+
+INVOICE = DocumentRules(
+    scalars=[
+        text_field("invoice_number"),
+        text_field("po_number"),
+        date_field("invoice_date", "document_date"),
+        date_field("due_date", "due_date"),
+        *PARTIES,
+        *AMOUNTS,
+    ],
+    numbers={"invoice_number": "invoice", "po_number": "po"},
+    dates={"document_date": "invoice", "due_date": "due"},
+    optional=frozenset({"po_number", *TAX_PARTS}),
+)
 
 
 def check_invoice(
@@ -81,25 +133,33 @@ def check_invoice(
     tolerance: Decimal,
     known_buyer: KnownBuyer | None = None,
 ) -> list[CheckedField]:
-    fields = {
-        name: _check_scalar(getattr(proposal, proposed), pages, name, value_type, parse)
-        for proposed, name, value_type, parse in _SCALARS
-    }
-    fields["line_items"] = _check_line_items(proposal, pages, tolerance)
-    # Before the tax is added up, so that a suspicious part is never added.
-    _flag_suspicious(fields, pages, known_buyer)
-    if ReviewReason.NOT_FOUND in fields["tax_amount"].reasons:
-        fields["tax_amount"] = _add_up_tax(fields) or fields["tax_amount"]
+    return check_document(INVOICE, proposal, pages, threshold, tolerance, known_buyer)
 
+
+def check_document(
+    rules: DocumentRules,
+    proposal: Proposal,
+    pages: list[PageText],
+    threshold: float,
+    tolerance: Decimal,
+    known_buyer: KnownBuyer | None = None,
+) -> list[CheckedField]:
+    fields = {
+        name: _check_scalar(
+            getattr(proposal, proposed), pages, name, value_type, parse, name in rules.optional
+        )
+        for proposed, name, value_type, parse in rules.scalars
+    }
+    fields["line_items"] = _check_line_items(proposal, pages, tolerance, rules.has_prices)
+    # Before the tax is added up, so that a suspicious part is never added.
+    _flag_suspicious(fields, pages, known_buyer, rules)
     for name in ("seller_gstin", "buyer_gstin"):
         if fields[name].value and not is_gstin(fields[name].value):
             fields[name].flag(ReviewReason.INVALID_GSTIN)
-    _check_totals(fields, tolerance)
-    printed = printed_totals.read_totals(pages)
-    _check_split_taxes(fields, printed)
-    _check_against_printed_totals(fields, pages, printed, tolerance)
-    issued, due = fields["document_date"], fields["due_date"]
-    if issued.value and due.value and due.value < issued.value:
+    if rules.has_prices:
+        _check_amounts(fields, pages, tolerance)
+    issued, due = fields["document_date"], fields.get("due_date")
+    if due and issued.value and due.value and due.value < issued.value:
         issued.flag(ReviewReason.DATE_ORDER)
         due.flag(ReviewReason.DATE_ORDER)
     for item in fields.values():
@@ -108,16 +168,29 @@ def check_invoice(
     return list(fields.values())
 
 
+def _check_amounts(
+    fields: dict[str, CheckedField], pages: list[PageText], tolerance: Decimal
+) -> None:
+    tax = fields["tax_amount"]
+    if tax.value is None and set(tax.reasons) <= {ReviewReason.NOT_FOUND}:
+        fields["tax_amount"] = _add_up_tax(fields) or tax
+    _check_totals(fields, tolerance)
+    printed = printed_totals.read_totals(pages)
+    _check_split_taxes(fields, printed)
+    _check_against_printed_totals(fields, pages, printed, tolerance)
+
+
 def _check_scalar(
     proposed: ProposedField,
     pages: list[PageText],
     name: str,
     value_type: str,
     parse: Callable[[str], Any],
+    is_optional: bool,
 ) -> CheckedField:
     result = CheckedField(name, value_type)
     if proposed.text is None:
-        if name not in _TAX_PARTS:
+        if not is_optional:
             result.flag(ReviewReason.NOT_FOUND)
         return result
     page_number = find_page(proposed.text, pages, proposed.page, value_type == "decimal")
@@ -135,27 +208,31 @@ def _check_scalar(
 
 
 def _flag_suspicious(
-    fields: dict[str, CheckedField], pages: list[PageText], known_buyer: KnownBuyer | None
+    fields: dict[str, CheckedField],
+    pages: list[PageText],
+    known_buyer: KnownBuyer | None,
+    rules: DocumentRules,
 ) -> None:
     """Flag values that are printed but look like the wrong ones. No value is changed."""
     printed = {name: item.source_text for name, item in fields.items() if item.value is not None}
-    for name in suspicion.swapped_parties(printed, pages, known_buyer):
+    for name in suspicion.swapped_parties(printed, pages, known_buyer, rules.issuer):
         fields[name].flag(ReviewReason.PARTY_SWAP)
     for name in suspicion.same_parties(printed):
         fields[name].flag(ReviewReason.SAME_PARTY)
-    if suspicion.is_other_document_number(printed.get("invoice_number"), pages):
-        fields["invoice_number"].flag(ReviewReason.OTHER_DOCUMENT_NUMBER)
-    for name, kind in (("document_date", "invoice"), ("due_date", "due")):
+    for name, kind in rules.numbers.items():
+        if suspicion.is_other_document_number(printed.get(name), pages, kind):
+            fields[name].flag(ReviewReason.OTHER_DOCUMENT_NUMBER)
+    for name, kind in rules.dates.items():
         if suspicion.is_other_date(printed.get(name), pages, kind):
             fields[name].flag(ReviewReason.OTHER_DATE)
-    taxable = fields["taxable_value"].value
+    taxable = fields["taxable_value"].value if rules.has_prices else None
     for name, item in fields.items():
         if item.value_type != "decimal" or item.value is None:
             continue
         # A total below zero can be right, but only on a credit note.
         if item.value < 0 or suspicion.is_printed_negative(item.source_text, pages):
             item.flag(ReviewReason.NEGATIVE_SIGN)
-        is_tax = name in (*_TAX_PARTS, "tax_amount")
+        is_tax = name in (*TAX_PARTS, "tax_amount")
         if suspicion.is_printed_percentage(item.source_text, pages) or (
             is_tax and suspicion.is_probably_tax_rate(item.value, taxable)
         ):
@@ -163,7 +240,7 @@ def _flag_suspicious(
 
 
 def _check_line_items(
-    proposal: InvoiceProposal, pages: list[PageText], tolerance: Decimal
+    proposal: Proposal, pages: list[PageText], tolerance: Decimal, has_prices: bool
 ) -> CheckedField:
     result = CheckedField("line_items", "line_items")
     rows = []
@@ -185,7 +262,8 @@ def _check_line_items(
             found_on = found_on or page_number
             row[name] = parse(text) if page_number else None
             if text is None:
-                result.flag(ReviewReason.INCOMPLETE_ROWS)
+                if has_prices or name in ("description", "quantity"):
+                    result.flag(ReviewReason.INCOMPLETE_ROWS)
             elif page_number is None:
                 result.flag(ReviewReason.NOT_IN_DOCUMENT)
             elif row[name] is None:
@@ -243,7 +321,7 @@ def _lines_of_row(row: ProposedLineItem, pages: list[PageText]) -> list[PageText
 
 def _add_up_tax(fields: dict[str, CheckedField]) -> CheckedField | None:
     """Add the printed taxes, only when they form a complete set: CGST and SGST, or IGST."""
-    cgst, sgst, igst = (fields[name] for name in _TAX_PARTS)
+    cgst, sgst, igst = (fields[name] for name in TAX_PARTS)
     if any(part.reasons for part in (cgst, sgst, igst)):
         return None
     if cgst.value is not None and sgst.value is not None and not igst.value:
@@ -271,7 +349,7 @@ def _check_totals(fields: dict[str, CheckedField], tolerance: Decimal) -> None:
     ):
         for item in (taxable, tax, total):
             item.flag(ReviewReason.TOTAL_MISMATCH)
-    parts = [fields[name] for name in _TAX_PARTS if fields[name].value is not None]
+    parts = [fields[name] for name in TAX_PARTS if fields[name].value is not None]
     if (
         parts
         and tax.value is not None

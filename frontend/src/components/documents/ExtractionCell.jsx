@@ -1,3 +1,4 @@
+import { EXTRACTABLE_CATEGORIES } from '../../format'
 import StatusBadge from '../common/StatusBadge'
 import { SECONDARY_BUTTON } from '../common/styles'
 
@@ -10,7 +11,7 @@ export default function ExtractionCell({ item, readOnly, viewing, onExtract, onV
   const canExtract =
     !readOnly &&
     status !== 'processing' &&
-    item.category === 'invoice' &&
+    item.category in EXTRACTABLE_CATEGORIES &&
     EXTRACTABLE.includes(item.mime_type)
   // A failed second attempt leaves the fields of the first one in place.
   const hasFields = Boolean(item.processed_at)

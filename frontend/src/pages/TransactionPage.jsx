@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
 import ErrorBanner from '../components/common/ErrorBanner'
@@ -7,6 +7,7 @@ import DocumentTable from '../components/documents/DocumentTable'
 import DocumentViewer from '../components/documents/DocumentViewer'
 import ExtractedFields from '../components/documents/ExtractedFields'
 import UploadForm from '../components/documents/UploadForm'
+import ChecksSection from '../components/matching/ChecksSection'
 import { useAuth } from '../context/AuthContext'
 import { formatMoney, TRANSACTION_TYPES } from '../format'
 
@@ -20,6 +21,7 @@ export default function TransactionPage() {
   const [viewedId, setViewedId] = useState(null)
   const [page, setPage] = useState(null)
   const [error, setError] = useState(null)
+  const viewer = useRef(null)
 
   const load = useCallback(
     async (signal) => {
@@ -122,6 +124,12 @@ export default function TransactionPage() {
     setPage(null)
   }
 
+  function showPage(id, number) {
+    setViewedId(id)
+    setPage(number)
+    viewer.current?.scrollIntoView?.({ behavior: 'smooth' })
+  }
+
   const viewed = documents.find((item) => item.id === viewedId)
   const archived = transaction?.status === 'archived'
   return (
@@ -166,6 +174,7 @@ export default function TransactionPage() {
           ) : (
             <p className="text-slate-700">No documents yet.</p>
           )}
+          <div ref={viewer} />
           {viewed && (
             <div className="mt-6 grid gap-6 lg:grid-cols-2">
               <DocumentViewer key={viewed.id} document={viewed} page={page} />
@@ -176,9 +185,18 @@ export default function TransactionPage() {
                 currency={transaction.currency}
                 readOnly={archived || viewed.processing_status === 'processing'}
                 onShowPage={setPage}
+                // A new list makes the checks below notice that they are out of date.
+                onReviewed={() => setDocuments((current) => [...current])}
               />
             </div>
           )}
+          <ChecksSection
+            transaction={transaction}
+            documents={documents}
+            readOnly={archived}
+            onChanged={() => load()}
+            onShowPage={showPage}
+          />
         </>
       )}
     </>

@@ -12,6 +12,10 @@ export function formatDate(timestamp) {
   })
 }
 
+export function formatDateTime(timestamp) {
+  return new Date(timestamp).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
 export function formatFileSize(bytes) {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
@@ -34,10 +38,28 @@ export const DOCUMENT_CATEGORIES = {
   other: 'Other',
 }
 
+/** The categories that can be extracted, with the label of their own date. */
+export const EXTRACTABLE_CATEGORIES = {
+  purchase_order: 'PO date',
+  invoice: 'Invoice date',
+  delivery_challan: 'Challan date',
+}
+
+export const OUTCOMES = {
+  matching: 'Matching',
+  missing: 'Missing',
+  conflicting: 'Conflicting',
+  duplicate: 'Duplicate',
+  uncertain: 'Uncertain',
+}
+
 // In the order they are shown. Line items have their own table.
 export const EXTRACTED_FIELDS = {
+  challan_number: 'Challan number',
   invoice_number: 'Invoice number',
-  document_date: 'Invoice date',
+  po_number: 'PO number',
+  document_date: 'Document date',
+  delivery_date: 'Delivery date',
   due_date: 'Due date',
   seller_name: 'Seller name',
   seller_gstin: 'Seller GSTIN',
@@ -63,12 +85,12 @@ export const REVIEW_REASONS = {
   incomplete_rows: 'Some rows have missing values',
   line_total_mismatch:
     'The rows do not add up to the taxable amount. A row may be missing, repeated or misread',
-  missing_rows: 'The invoice numbers more rows than were extracted',
+  missing_rows: 'The document numbers more rows than were extracted',
   duplicate_rows: 'The same row was extracted more often than it is printed',
   date_order: 'The due date is before the invoice date',
   party_swap: 'This looks like the other party. Seller and buyer may be swapped',
   same_party: 'Seller and buyer are the same',
-  other_document_number: 'This looks like a PO, order or challan number',
+  other_document_number: 'This looks like the number of another document',
   other_date: 'Printed next to a different label, such as due, PO or delivery date',
   negative_sign: 'Printed with a minus sign, brackets or Cr. Check whether it is negative',
   percentage: 'This looks like a tax rate, not an amount',

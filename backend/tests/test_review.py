@@ -289,4 +289,4 @@ def test_extracting_again_keeps_reviews_and_their_values(acme, ai, invoice, fiel
         after["invoice_number"]["extraction_run_id"]
         != fields["invoice_number"]["extraction_run_id"]
     )
-    assert db.extracted_fields.count_documents({}) == 14
+    assert db.extracted_fields.count_documents({}) == 15

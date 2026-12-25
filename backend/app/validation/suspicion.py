@@ -42,13 +42,19 @@ _PARTY_PAIRS = (("seller_name", "buyer_name"), ("seller_gstin", "buyer_gstin"))
 
 
 def swapped_parties(
-    printed: dict[str, str], pages: list[PageText], known_buyer: KnownBuyer | None
+    printed: dict[str, str],
+    pages: list[PageText],
+    known_buyer: KnownBuyer | None,
+    issuer: str = "seller",
 ) -> set[str]:
-    """Return the names of the party fields that seem to belong to the other party."""
+    """Return the names of the party fields that seem to belong to the other party.
+
+    The issuer is "buyer" for a purchase order, because the letterhead is then the buyer's.
+    """
     suspicious = set()
     for pair in _PARTY_PAIRS:
         for name, other in (pair, pair[::-1]):
-            if name in printed and _sides(printed[name], pages) == {other.split("_")[0]}:
+            if name in printed and _sides(printed[name], pages, issuer) == {other.split("_")[0]}:
                 suspicious.add(name)
     if known_buyer:
         known = {"seller_name": known_buyer.name, "seller_gstin": known_buyer.gstin}
@@ -58,13 +64,14 @@ def swapped_parties(
     return suspicious
 
 
-def _sides(value: str, pages: list[PageText]) -> set[str]:
+def _sides(value: str, pages: list[PageText], issuer: str) -> set[str]:
     """Return "seller" or "buyer" for each place where the value is printed.
 
-    A place is on the side of the heading before it. Above the first buyer heading, where the
-    issuer's letterhead is, it is on the seller's side.
+    A place is on the side of the heading before it. Above the first heading of the other party,
+    where the letterhead is, it is on the issuer's side.
     """
     pattern = printed_pattern(value)
+    receiver = "seller" if issuer == "buyer" else "buyer"
     sides = set()
     for page in pages:
         # A scan has only the text sorted by position, where two columns share their lines.
@@ -78,8 +85,8 @@ def _sides(value: str, pages: list[PageText]) -> set[str]:
                 sides.add("unknown")
             elif before:
                 sides.add(before[-1].lastgroup)
-            elif any(heading.lastgroup == "buyer" for heading in headings):
-                sides.add("seller")
+            elif any(heading.lastgroup == receiver for heading in headings):
+                sides.add(issuer)
             else:
                 sides.add("unknown")
     return sides
@@ -99,12 +106,13 @@ def _plain(text: str) -> str:
     return re.sub(r"[\W_]", "", text).casefold()
 
 
-# --- Invoice number ----------------------------------------------------------
+# --- Document numbers ----------------------------------------------------------
 
 _NUMBER_LABEL = re.compile(
     r"(?<!\w)(?:"
-    r"(?P<other>p\.?[ ]?o\.?(?![a-z])|(?:purchase|buyer'?s?|customer'?s?|sales|work)[ ]+order"
-    r"|order|(?:delivery[ ]+)?challan|d\.?c\.?(?![a-z])|quotation|e-?[ ]?way[ ]*bill|ack(?![a-z]))"
+    r"(?P<po>p\.?[ ]?o\.?(?![a-z])|(?:purchase|buyer'?s?|customer'?s?|work)[ ]+order|order)"
+    r"|(?P<challan>(?:delivery[ ]+)?challan|d\.?c\.?(?![a-z]))"
+    r"|(?P<other>sales[ ]+order|quotation|e-?[ ]?way[ ]*bill|ack(?![a-z]))"
     r"|(?P<invoice>(?:tax[ ]+)?invoice|inv(?![a-z])|bill))"
     r"(?:[ .]*(?:no|number|num|ref|reference|id|\#)(?![a-z]))?[ .:;,#\-]*",
     re.IGNORECASE,
@@ -112,14 +120,19 @@ _NUMBER_LABEL = re.compile(
 _PO_SHAPE = re.compile(r"P\.?O\.?[\W_\d]", re.IGNORECASE)
 
 
-def is_other_document_number(value: str | None, pages: list[PageText]) -> bool:
-    """True for a number that is labelled as a PO, order, challan or e-way bill number."""
+def is_other_document_number(
+    value: str | None, pages: list[PageText], own: str = "invoice"
+) -> bool:
+    """True for a number that is labelled only as the number of another kind of document.
+
+    The value's own kind is "invoice", "po" or "challan".
+    """
     if value is None:
         return False
     labels = {label for page in pages for label in _number_labels(value, page.text)}
-    if "invoice" in labels:
+    if own in labels:
         return False
-    return "other" in labels or _PO_SHAPE.match(value) is not None
+    return bool(labels) or (own != "po" and _PO_SHAPE.match(value) is not None)
 
 
 def _number_labels(value: str, text: str) -> Iterator[str]:
@@ -168,16 +181,26 @@ _DATE_SHAPE = re.compile(
 _MAX_COLUMN_SHIFT = 15
 
 
-def is_other_date(value: str | None, pages: list[PageText], kind: str) -> bool:
-    """True if the date is labelled only as another kind of date than "invoice" or "due".
+# The labels that fit each date field. A plain "Date" is the date of the document itself.
+_OWN_DATE_LABELS = {
+    "invoice": {"invoice", "plain"},
+    "due": {"due"},
+    # "Issue date" is read as an invoice label, and an order has no invoice date of its own.
+    "order": {"order", "invoice", "plain"},
+    "challan": {"delivery", "plain"},
+    "delivery": {"delivery"},
+}
 
-    A date without a label proves nothing. A plain "Date" is the invoice date, never the due date.
+
+def is_other_date(value: str | None, pages: list[PageText], kind: str) -> bool:
+    """True if the date is labelled only as another kind of date than its own.
+
+    A date without a label proves nothing.
     """
     if value is None:
         return False
     labels = {label for page in pages for label in _date_labels(value, page.text)}
-    own = {"invoice", "plain"} if kind == "invoice" else {"due"}
-    return bool(labels) and not labels & own
+    return bool(labels) and not labels & _OWN_DATE_LABELS[kind]
 
 
 def _date_labels(value: str, text: str) -> Iterator[str]:
@@ -207,7 +230,8 @@ def _label_kind(label: re.Match[str], line: str) -> str:
     numbers = list(_NUMBER_LABEL.finditer(cell))
     if not numbers:
         return "plain"
-    return "invoice" if numbers[-1].lastgroup == "invoice" else "order"
+    kinds = {"invoice": "invoice", "challan": "delivery"}
+    return kinds.get(numbers[-1].lastgroup, "order")
 
 
 # --- Amounts -----------------------------------------------------------------

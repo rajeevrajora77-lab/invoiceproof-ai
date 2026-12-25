@@ -120,6 +120,7 @@ def test_a_complete_invoice(acme, ai, transaction, db):
     fields = fields_of(acme, document_id)
     assert {name: item["effective_value"] for name, item in fields.items()} == {
         "invoice_number": "SF/2026/104",
+        "po_number": None,
         "document_date": "2026-12-05",
         "due_date": "2027-01-04",
         "seller_name": "Sharma Fasteners Pvt Ltd",
@@ -284,7 +285,7 @@ def test_extracting_again_keeps_reviewed_fields(acme, ai, transaction, db):
     ai.answer = {**ANSWER, "buyer_name": None, "seller_name": None}
     extract(acme, document_id, force_reextract=True)
     fields = fields_of(acme, document_id)
-    assert len(fields) == db.extracted_fields.count_documents({}) == 14
+    assert len(fields) == db.extracted_fields.count_documents({}) == 15
     assert fields["buyer_name"]["extracted_value"] == "ABC Industries"
     assert fields["buyer_name"]["effective_value"] == "ABC Industries Ltd"
     assert fields["seller_name"]["extracted_value"] is None
@@ -347,7 +348,7 @@ def test_a_failed_save_can_be_retried(acme, ai, transaction, monkeypatch, db):
     assert (run["error_code"], json.loads(run["raw_response"])) == ("SAVE_FAILED", ANSWER)
 
     assert extract(acme, document_id)["processing_status"] == "completed"
-    assert db.extracted_fields.count_documents({}) == 14
+    assert db.extracted_fields.count_documents({}) == 15
 
 
 def test_a_save_that_stops_half_way_leaves_no_duplicates(acme, ai, transaction, monkeypatch, db):
@@ -366,7 +367,7 @@ def test_a_save_that_stops_half_way_leaves_no_duplicates(acme, ai, transaction, 
         assert extract(acme, document_id)["processing_status"] == "failed"
     assert db.extracted_fields.count_documents({}) == 5
     assert extract(acme, document_id)["processing_status"] == "completed"
-    assert db.extracted_fields.count_documents({}) == len(fields_of(acme, document_id)) == 14
+    assert db.extracted_fields.count_documents({}) == len(fields_of(acme, document_id)) == 15
 
 
 def test_a_short_outage_at_the_end_is_waited_out(acme, ai, transaction, monkeypatch):
@@ -602,7 +603,7 @@ def test_a_replaced_attempt_saves_nothing(acme, ai, transaction, db):
 
 @pytest.mark.parametrize(
     ("name", "content", "category"),
-    [("po.pdf", None, "purchase_order"), ("invoice.csv", b"item,qty\nbolt,5\n", "invoice")],
+    [("contract.pdf", None, "contract"), ("invoice.csv", b"item,qty\nbolt,5\n", "invoice")],
 )
 def test_unsupported_documents_are_refused(acme, ai, transaction, name, content, category):
     document_id = add(acme, transaction, content, name, category)

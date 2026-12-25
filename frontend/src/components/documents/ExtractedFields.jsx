@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { useAuth } from '../../context/AuthContext'
 import {
+  EXTRACTABLE_CATEGORIES,
   EXTRACTED_FIELDS,
   formatDate,
   formatMoney,
@@ -16,7 +17,7 @@ import LineItemsEditor from './LineItemsEditor'
 // An invoice has either CGST and SGST, or IGST, so an absent one is not worth a row.
 const SHOWN_ONLY_WHEN_PRESENT = ['cgst_amount', 'sgst_amount', 'igst_amount']
 
-export default function ExtractedFields({ document, currency, readOnly, onShowPage }) {
+export default function ExtractedFields({ document, currency, readOnly, onShowPage, onReviewed }) {
   const { request, session } = useAuth()
   const [items, setItems] = useState(null)
   const [error, setError] = useState(null)
@@ -41,6 +42,7 @@ export default function ExtractedFields({ document, currency, readOnly, onShowPa
         body: { ...body, extraction_run_id: item.extraction_run_id },
       })
       setItems((current) => current.map((other) => (other.id === updated.id ? updated : other)))
+      onReviewed()
     } catch (failure) {
       // Show the value that replaced the one on the screen.
       if (failure.code === 'FIELD_CHANGED') setVersion((current) => current + 1)
@@ -66,6 +68,10 @@ export default function ExtractedFields({ document, currency, readOnly, onShowPa
   const rows = allRows.filter(shown)
   const actions = !readOnly && { onReview: review }
   const me = session?.user?.id
+  const labels = {
+    ...EXTRACTED_FIELDS,
+    document_date: EXTRACTABLE_CATEGORIES[document.category] ?? EXTRACTED_FIELDS.document_date,
+  }
   return (
     <section aria-label={`Extracted fields of ${document.original_filename}`} className="min-w-0">
       <h2 className="text-lg font-semibold">Extracted from {document.original_filename}</h2>
@@ -104,7 +110,7 @@ export default function ExtractedFields({ document, currency, readOnly, onShowPa
           {rows.map((item) => (
             <tr key={item.id} className="*:px-4 *:py-3">
               <th scope="row" className="font-medium">
-                {EXTRACTED_FIELDS[item.field_name]}
+                {labels[item.field_name]}
               </th>
               <td>
                 <Value item={item} currency={currency} />
@@ -112,7 +118,7 @@ export default function ExtractedFields({ document, currency, readOnly, onShowPa
               <SourceCells item={item} me={me} onShowPage={onShowPage} />
               {actions && (
                 <td>
-                  <FieldEditor item={item} label={EXTRACTED_FIELDS[item.field_name]} {...actions} />
+                  <FieldEditor item={item} label={labels[item.field_name]} {...actions} />
                 </td>
               )}
             </tr>

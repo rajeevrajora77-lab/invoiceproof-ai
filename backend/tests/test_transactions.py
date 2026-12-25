@@ -60,7 +60,10 @@ def test_detail_includes_buyer_and_counts(acme, buyer, db):
     }
     db.documents.insert_many([dict(ids), dict(ids)])
     db.discrepancies.insert_many(
-        [{**ids, "status": status} for status in ("open", "under_review", "resolved")]
+        [
+            {**ids, "match_key": status, "status": status}
+            for status in ("open", "under_review", "resolved")
+        ]
     )
     detail = acme.get(f"/transactions/{transaction['id']}").json()
     assert detail["buyer"] == buyer

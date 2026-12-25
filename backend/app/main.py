@@ -11,10 +11,12 @@ from app.ai.provider import create_provider
 from app.api.v1 import (
     auth,
     buyers,
+    discrepancies,
     documents,
     extracted_fields,
     extraction,
     health,
+    matching,
     transactions,
 )
 from app.core.config import Settings, get_settings
@@ -55,7 +57,17 @@ def create_app(settings: Settings | None = None, client: MongoClient | None = No
     )
 
     api = APIRouter(prefix="/api/v1")
-    for module in (health, auth, buyers, transactions, documents, extraction, extracted_fields):
+    for module in (
+        health,
+        auth,
+        buyers,
+        transactions,
+        documents,
+        extraction,
+        extracted_fields,
+        matching,
+        discrepancies,
+    ):
         api.include_router(module.router)
     app.include_router(api)
     return app

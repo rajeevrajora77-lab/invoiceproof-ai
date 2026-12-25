@@ -29,6 +29,15 @@ const DOCUMENT = {
   uploaded_at: '2026-12-20T09:00:00Z',
 }
 
+const NO_RUN = { matched_at: null, is_stale: false, counts: {}, checks: [] }
+const CHECKLIST = {
+  items: [
+    { category: 'purchase_order', required: true, state: 'missing' },
+    { category: 'payment_proof', required: false, state: 'missing' },
+  ],
+  disclaimer: 'Not legal advice.',
+}
+
 let routes
 
 // Answers by method and path, because some screens send two requests at once.
@@ -40,6 +49,9 @@ beforeEach(() => {
   routes = {
     'GET /transactions/t1': [200, TRANSACTION],
     'GET /transactions/t1/documents': [200, []],
+    'GET /transactions/t1/validation-summary': [200, NO_RUN],
+    'GET /transactions/t1/discrepancies': [200, { items: [] }],
+    'GET /transactions/t1/checklist': [200, CHECKLIST],
   }
   vi.stubGlobal(
     'fetch',
@@ -235,7 +247,7 @@ test('a failed extraction explains itself and can be tried again', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain('not set up')
 })
 
-test('only invoices offer extraction', async () => {
+test('a document without a known category offers no extraction', async () => {
   routes['GET /transactions/t1/documents'] = [200, [DOCUMENT]]
   open('/transactions/t1')
   await screen.findByText('po.pdf')
@@ -551,4 +563,137 @@ test('review actions are hidden when the transaction is archived', async () => {
   const fields = screen.getByRole('region', { name: 'Extracted fields of invoice.pdf' })
   expect(within(fields).queryByRole('columnheader', { name: 'Actions' })).toBeNull()
   expect(screen.getByText('1 field needs review, 0 reviewed')).toBeTruthy()
+})
+
+test('a purchase order can be extracted and names its own date', async () => {
+  const order = { ...DOCUMENT, category: 'purchase_order' }
+  routes['GET /transactions/t1/documents'] = [200, [order]]
+  open('/transactions/t1')
+  expect(await screen.findByRole('button', { name: 'Extract fields' })).toBeTruthy()
+  cleanup()
+
+  const done = { processing_status: 'completed', processed_at: '2026-12-24T09:00:00Z' }
+  routes['GET /transactions/t1/documents'] = [200, [{ ...order, ...done }]]
+  routes['GET /documents/d1/extracted-fields'] = [
+    200,
+    { items: [field('po_number', 'PO-2026-045'), field('document_date', '2026-11-20')] },
+  ]
+  open('/transactions/t1')
+  fireEvent.click(await screen.findByRole('button', { name: 'View fields' }))
+  expect(await screen.findByRole('rowheader', { name: 'PO number' })).toBeTruthy()
+  expect(screen.getByRole('rowheader', { name: 'PO date' })).toBeTruthy()
+})
+
+const QUANTITY = {
+  id: 'x1',
+  label: 'Quantity: Steel bolts',
+  severity: 'high',
+  status: 'open',
+  version: 1,
+  explanation: 'Invoice quantity (120) exceeds purchase order quantity (100) by 20.',
+  compared_values: [
+    { label: 'PO quantity', document_id: 'd1', value: '100', page_number: 2, kind: 'text' },
+    { label: 'Invoice quantity', document_id: 'd2', value: null, page_number: null, kind: 'text' },
+  ],
+  found_in_last_run: true,
+  resolution_note: null,
+  reviewed_by: null,
+  reviewed_at: null,
+}
+const TOTAL_CHECK = {
+  key: 'total',
+  label: 'Total',
+  outcome: 'matching',
+  explanation: 'The total is the same on both documents.',
+  compared_values: [
+    { label: 'PO total', document_id: 'd1', value: '118000.00', page_number: 1, kind: 'money' },
+  ],
+  is_reviewed: false,
+  needs_decision: false,
+}
+const RUN = {
+  matched_at: '2026-12-25T09:00:00Z',
+  is_stale: false,
+  counts: { matching: 7, missing: 0, conflicting: 1, duplicate: 0, uncertain: 0 },
+  checks: [{ ...TOTAL_CHECK, key: 'quantity', label: 'Hidden', needs_decision: true }, TOTAL_CHECK],
+}
+const EXTRACTED = {
+  ...DOCUMENT,
+  category: 'purchase_order',
+  processing_status: 'completed',
+  processed_at: '2026-12-24T09:00:00Z',
+}
+
+test('running the checks shows the problems and the values behind them', async () => {
+  routes['GET /transactions/t1/documents'] = [200, [EXTRACTED]]
+  routes['GET /documents/d1/extracted-fields'] = [200, { items: [] }]
+  routes['POST /transactions/t1/match'] = [200, {}]
+  open('/transactions/t1')
+  expect(await screen.findByText('Not legal advice.')).toBeTruthy()
+  expect(screen.queryByText(/Problems to decide/)).toBeNull()
+
+  routes['GET /transactions/t1/validation-summary'] = [200, RUN]
+  routes['GET /transactions/t1/discrepancies'] = [200, { items: [QUANTITY] }]
+  routes['GET /transactions/t1'] = [200, { ...TRANSACTION, status: 'discrepancies_open' }]
+  fireEvent.click(screen.getByRole('button', { name: 'Run checks' }))
+  expect(await screen.findByText(QUANTITY.explanation)).toBeTruthy()
+  expect(screen.getByText('Problems to decide (1)')).toBeTruthy()
+  expect(await screen.findByText('Discrepancies open')).toBeTruthy()
+  expect(screen.getByText('Conflicting').closest('div').textContent).toBe('Conflicting1')
+  expect(screen.getByText('Invoice quantity').closest('div').textContent).toContain('Not found')
+  // A match that nobody confirmed says so, and problems are not listed twice.
+  expect(screen.getByText('Other checks (1)')).toBeTruthy()
+  expect(screen.getByText(/nobody has confirmed/)).toBeTruthy()
+  expect(screen.queryByText('Hidden')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Show page 2 of po.pdf' }))
+  expect(await screen.findByRole('region', { name: 'Original of po.pdf' })).toBeTruthy()
+})
+
+test('closing a problem needs a note', async () => {
+  routes['GET /transactions/t1/documents'] = [200, [EXTRACTED]]
+  routes['GET /transactions/t1/validation-summary'] = [200, { ...RUN, is_stale: true }]
+  routes['GET /transactions/t1/discrepancies'] = [200, { items: [QUANTITY] }]
+  open('/transactions/t1')
+  fireEvent.click(await screen.findByRole('button', { name: 'Resolve: Quantity: Steel bolts' }))
+  expect(screen.getByText(/Something changed after this run/)).toBeTruthy()
+  const submit = () =>
+    fireEvent.submit(screen.getByRole('button', { name: 'Resolve' }).closest('form'))
+  submit()
+  expect((await screen.findByRole('alert')).textContent).toContain('Write a note')
+  expect(sent('PATCH')).toHaveLength(0)
+
+  type('Why? Note for: Quantity: Steel bolts', ' Buyer agreed ')
+  routes['PATCH /discrepancies/x1'] = [200, {}]
+  routes['GET /transactions/t1/discrepancies'] = [
+    200,
+    {
+      items: [
+        {
+          ...QUANTITY,
+          status: 'resolved',
+          resolution_note: 'Buyer agreed',
+          reviewed_at: '2026-12-25T10:00:00Z',
+        },
+      ],
+    },
+  ]
+  submit()
+  expect(await screen.findByText('Resolved or dismissed (1)')).toBeTruthy()
+  expect(screen.getByText('No open problems in the checks that were run.')).toBeTruthy()
+  expect(JSON.parse(sent('PATCH')[0][1].body)).toEqual({
+    status: 'resolved',
+    resolution_note: 'Buyer agreed',
+    version: 1,
+  })
+})
+
+test('the checks of an archived transaction can only be read', async () => {
+  routes['GET /transactions/t1'] = [200, { ...TRANSACTION, status: 'archived' }]
+  routes['GET /transactions/t1/validation-summary'] = [200, RUN]
+  routes['GET /transactions/t1/discrepancies'] = [200, { items: [QUANTITY] }]
+  open('/transactions/t1')
+  expect(await screen.findByText(QUANTITY.explanation)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Run checks/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Resolve/ })).toBeNull()
 })

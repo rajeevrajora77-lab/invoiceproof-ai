@@ -1,4 +1,4 @@
-"""Runs invoice extraction and stores its result (WF-007).
+"""Extracts invoices, purchase orders and delivery challans, and stores the result (WF-007).
 
 Every attempt is kept in extraction_runs, with the text that was read and the AI's raw answer.
 """
@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
-from app.ai.invoice_prompt import SYSTEM_PROMPT, user_prompt
+from app.ai.document_prompts import user_prompt
 from app.ai.provider import AIIncompleteAnswerError, AIProvider, AIUnavailableError
 from app.ai.redaction import remove_personal_details
 from app.core.config import Settings
@@ -32,8 +32,7 @@ from app.processing.pdf_parser import (
     UnreadableDocumentError,
     read_pages,
 )
-from app.schemas.document import DocumentCategory
-from app.schemas.extraction import InvoiceProposal, ProcessingStatus, ReviewStatus
+from app.schemas.extraction import ProcessingStatus, ReviewStatus
 from app.services import (
     audit_service,
     buyer_service,
@@ -43,7 +42,8 @@ from app.services import (
 )
 from app.services.document_service import STALE_AFTER
 from app.storage.local import LocalStorage
-from app.validation.invoice_fields import CheckedField, check_invoice
+from app.validation.document_fields import KINDS, extracted_as
+from app.validation.invoice_fields import CheckedField, check_document
 from app.validation.suspicion import KnownBuyer
 
 logger = logging.getLogger("invoiceproof.extraction")
@@ -73,16 +73,18 @@ def start(
     organisation_id = user["organisation_id"]
     document = document_service.get(db, organisation_id, document_id)
     transaction_service.get_editable(db, organisation_id, str(document["transaction_id"]))
-    if document["category"] != DocumentCategory.INVOICE:
+    if document["category"] not in KINDS:
         raise BusinessRuleError(
             "EXTRACTION_NOT_SUPPORTED",
-            "Only invoices can be extracted for now. Set the category to Invoice first.",
+            "Only invoices, purchase orders and delivery challans can be extracted for now. "
+            "Set the category first.",
         )
     if document["file_extension"] not in READABLE_EXTENSIONS:
         raise BusinessRuleError(
-            "EXTRACTION_NOT_SUPPORTED", "Only PDF, JPG and PNG invoices can be extracted for now."
+            "EXTRACTION_NOT_SUPPORTED", "Only PDF, JPG and PNG files can be extracted for now."
         )
-    if document["processing_status"] in FINISHED and not force:
+    is_current = extracted_as(document) == document["category"]
+    if document["processing_status"] in FINISHED and is_current and not force:
         raise ConflictError("ALREADY_EXTRACTED", "This document was already extracted.")
     if provider is None:
         raise ServiceUnavailableError(
@@ -116,6 +118,7 @@ def start(
         "_id": run_id,
         "transaction_id": document["transaction_id"],
         "document_id": document["_id"],
+        "category": document["category"],
         "provider": provider.name,
         "model": provider.model,
         "status": ProcessingStatus.PROCESSING.value,
@@ -172,7 +175,9 @@ def run(
     details: dict[str, Any] = {}
     try:
         document = _documents(db).get(run["organisation_id"], run["document_id"])
-        fields = _extract(storage, provider, settings, document, _known_buyer(db, run), details)
+        fields = _extract(
+            storage, provider, settings, document, run["category"], _known_buyer(db, run), details
+        )
         if not _is_current(db, run):
             return
         outcome = _save(db, run, fields, details["unread_pages"])
@@ -226,6 +231,7 @@ def _extract(
     provider: AIProvider,
     settings: Settings,
     document: dict,
+    category: str,
     known_buyer: KnownBuyer,
     details: dict[str, Any],
 ) -> list[CheckedField]:
@@ -243,9 +249,11 @@ def _extract(
         {"page_number": page.number, "method": page.method, "text": page.text} for page in pages
     ]
     details["unread_pages"] = unread
-    details["raw_response"] = provider.complete_json(SYSTEM_PROMPT, user_prompt(pages))
-    proposal = InvoiceProposal.model_validate_json(details["raw_response"])
-    return check_invoice(
+    kind = KINDS[category]
+    details["raw_response"] = provider.complete_json(kind.prompt, user_prompt(pages))
+    proposal = kind.proposal.model_validate_json(details["raw_response"])
+    return check_document(
+        kind.rules,
         proposal,
         pages,
         settings.confidence_review_threshold,
@@ -324,7 +332,11 @@ def _save(
         )
     waiting = _fields(db).find_one(
         run["organisation_id"],
-        {"document_id": run["document_id"], "review_status": ReviewStatus.NEEDS_REVIEW.value},
+        {
+            "document_id": run["document_id"],
+            "review_status": ReviewStatus.NEEDS_REVIEW.value,
+            "field_name": {"$in": [item.name for item in fields]},
+        },
     )
     return (ProcessingStatus.NEEDS_REVIEW if waiting else ProcessingStatus.COMPLETED), None, None
 
@@ -344,6 +356,7 @@ def _finish(
     changes = {"processing_status": status.value, "processing_error": message}
     if status in FINISHED:
         changes["processed_at"] = now
+        changes["extracted_category"] = run["category"]
 
     def release() -> dict | None:
         return _documents(db).update(
@@ -392,7 +405,11 @@ def get_status(db: Database, organisation_id: ObjectId, document_id: str) -> dic
 
 def list_fields(db: Database, organisation_id: ObjectId, document_id: str) -> dict:
     document = document_service.get(db, organisation_id, document_id)
-    items = _fields(db).find_all(organisation_id, {"document_id": document["_id"]}, SORT)
+    # Fields that were read while the document had another category are left out.
+    names = KINDS[extracted_as(document)].rules.field_names
+    items = _fields(db).find_all(
+        organisation_id, {"document_id": document["_id"], "field_name": {"$in": names}}, SORT
+    )
     for item in items:
         item["effective_value"] = review_service.effective_value(item)
     return {"document_id": document["_id"], "items": items}

@@ -49,7 +49,10 @@ Everything else works without this step.
    ```
 
 Try it with the made-up invoices in `sample-data/invoices/`. `python -m scripts.make_sample_invoices`
-creates them again. The text of an extracted invoice is sent to the AI service, so use synthetic
+creates them again. To try matching, upload the three files of one folder in `sample-data/packs/`
+with the right categories: `1-clean` has no problems, and `2-quantity-mismatch` has an invoice for 120
+bolts when 100 were ordered and delivered (`python -m scripts.make_sample_packs`). Create the
+transaction with the buyer "ABC Industries". The text of an extracted document is sent to the AI service, so use synthetic
 documents only.
 
 ## Tests
@@ -80,8 +83,8 @@ calls a real AI service.
 | `app/api/` | Routes and shared dependencies |
 | `app/schemas/` | Request and response models |
 | `app/processing/` | File type checks, PDF text and OCR |
-| `app/ai/` | AI service adapter and the invoice prompt |
-| `app/validation/` | Parsing, arithmetic and review rules, without AI |
+| `app/ai/` | AI service adapter and one prompt for each kind of document |
+| `app/validation/` | Parsing, arithmetic, review and matching rules, without AI |
 | `app/storage/` | Private file storage |
 | `app/services/` | Business rules and audit trail |
 
@@ -138,6 +141,13 @@ calls a real AI service.
   available.
 - OpenRouter requests ask for companies that do not collect the data they receive.
 
+- Purchase orders and delivery challans are extracted in the same way as invoices, with their own
+  prompt and fields (`app/validation/document_fields.py`). A challan has no amounts. A PO number that
+  an invoice or challan does not print is not flagged.
+- A document keeps `extracted_category`. If its category changes later, it can be extracted again
+  without `force_reextract`, and its old fields are not used.
+- Invoices that were extracted before `po_number` existed need **Extract again** once.
+
 ### Confirm and correct (API-023 and API-024)
 
 - `POST /api/v1/extracted-fields/{field_id}/confirm` accepts the AI's value. The body is optional:
@@ -158,13 +168,40 @@ calls a real AI service.
 - A repeat extraction never replaces a confirmed or corrected field, its override or its reviewer.
 - Reviews do not change the document's status. The screen counts the fields that still need review.
 
+### Matching (API-025 to API-030)
+
+- `POST /transactions/{id}/match` compares the PO with the invoice, and the invoice with all challans
+  together. The rules are plain Python in `app/validation/matching.py`. The AI takes no part.
+- A check ends as `matching`, `missing`, `conflicting`, `duplicate` or `uncertain`. A field that needs
+  review is never counted as matching. A match on values that nobody confirmed says so.
+- Corrected values are used instead of the AI's values. After a corrected CGST, SGST or IGST the tax
+  is added up again.
+- Tolerance: `ROUNDING_TOLERANCE_INR` for amounts, ₹0.01 for unit prices, none for quantities.
+- High severity: billed more than ordered, delivered less than billed, an item that was not ordered
+  or not delivered, another unit price, a wrong reference number or GSTIN, a missing required document.
+  Billing or delivering in parts is medium. A total that differs because an item differs is medium.
+- Items are paired by description. An equal description is a pair. A similar one is only suggested as
+  `uncertain`, and different sizes such as M8 and M10 are never paired.
+- Nothing is chosen between two invoices or two POs: they are reported and not compared. Two different
+  files with one challan number are not added up. An identical file is counted once.
+- A challan that is dated after the invoice is not flagged. A PO that is dated after them is.
+- A run can be repeated. It never closes a discrepancy: one that is gone gets
+  `found_in_last_run: false`. A closed one opens again only if its values changed.
+- `PATCH /discrepancies/{id}` needs a note for `resolved` and `dismissed`. With an old `version` it
+  answers `409 DISCREPANCY_CHANGED`. Each decision is in `audit_logs`, and is undone if that fails.
+- `is_stale` in the summary means that a document, field or buyer changed after the run.
+- The transaction is `discrepancies_open` or `in_review`. It is never `ready_for_export` yet, because
+  payments are not checked. For the same reason the paid and due amounts are `null`.
+
 ## Known limitations
 
-- Matching and PDF export are not built yet, so the summary totals stay `null` and the discrepancy
-  count stays `0`.
-- Only invoices are extracted, from PDF, JPG and PNG files of up to 20 pages.
-- A correction does not re-run the checks (totals, tax), and a corrected CGST or SGST does not
-  recompute the tax total. The review reasons stay as the record of why a field was flagged.
+- Payment matching and PDF export are not built yet.
+- Units are not stored, so 100 Nos and 100 Kg count as the same quantity.
+- Contracts and acceptance records are only checked for being there.
+- Invoices, purchase orders and delivery challans are extracted, from PDF, JPG and PNG files of up to
+  20 pages. Spreadsheets are not.
+- A correction does not change the review reasons or the shown tax total. Run the matching checks to
+  see whether the corrected values add up. The review reasons stay as the record of why a field was flagged.
 - The screen cannot mark where a value is printed on the page, because positions are not stored.
   Search the "Printed as" text with Ctrl+F in the viewer.
 - There is no undo button or history screen for reviews. The history is in `audit_logs`.

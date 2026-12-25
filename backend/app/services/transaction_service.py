@@ -14,7 +14,7 @@ from app.schemas.transaction import (
 from app.services import audit_service, buyer_service, checklist_service
 
 ARCHIVED = TransactionStatus.ARCHIVED.value
-OPEN_DISCREPANCY = {"status": {"$in": ["open", "under_review"]}}
+OPEN_DISCREPANCY = {"status": {"$in": checklist_service.OPEN_STATUSES}}
 
 
 def _transactions(db: Database) -> TenantRepository:
@@ -155,6 +155,43 @@ def mark_in_review(db: Database, user: dict, transaction_id: ObjectId) -> None:
             previous_value=previous,
             new_value=changes,
         )
+
+
+def apply_discrepancies(
+    db: Database, user: dict, transaction_id: ObjectId, summary: dict[str, Any] | None = None
+) -> dict:
+    """Set the status from the open discrepancies, and save new summary amounts if given.
+
+    "ready_for_export" is never set here, because payments are not checked yet.
+    """
+    organisation_id = user["organisation_id"]
+    in_transaction = {"transaction_id": transaction_id}
+    is_open = TenantRepository(db, "discrepancies").find_one(
+        organisation_id, {**in_transaction, **OPEN_DISCREPANCY}
+    )
+    status = TransactionStatus.DISCREPANCIES_OPEN if is_open else TransactionStatus.IN_REVIEW
+    current = get(db, organisation_id, str(transaction_id))
+    changes = {"status": status.value, **(summary or {})}
+    changes = {key: value for key, value in changes.items() if current[key] != value}
+    if not changes:
+        return current
+    updated = _transactions(db).update(
+        organisation_id,
+        transaction_id,
+        {**changes, "updated_at": utc_now()},
+        only_if={"status": {"$ne": ARCHIVED}},
+    )
+    if updated is None:
+        raise _archived_error()
+    _audit(
+        db,
+        user,
+        "transaction_updated",
+        transaction_id,
+        previous_value={key: current[key] for key in changes},
+        new_value=changes,
+    )
+    return updated
 
 
 def archive(db: Database, user: dict, transaction_id: str) -> dict:
