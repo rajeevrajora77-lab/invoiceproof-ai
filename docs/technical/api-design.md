@@ -8,7 +8,7 @@
 | **Status** | Draft for Technical Review |
 | **Backend Framework** | Python 3.11 + FastAPI + Pydantic v2 **[Confirmed]** |
 | **Base Prefix** | `/api/v1` |
-| **Primary Baseline** | [requirements.md](file:///c:/AIML/invoiceproof-ai/docs/product/requirements.md) · [architecture.md](file:///c:/AIML/invoiceproof-ai/docs/technical/architecture.md) · [database-design.md](file:///c:/AIML/invoiceproof-ai/docs/technical/database-design.md) |
+| **Primary Baseline** | [requirements.md](../product/requirements.md) · [architecture.md](architecture.md) · [database-design.md](database-design.md) |
 
 > **API Principles:** All endpoints under `/api/v1` (except `/auth/register`, `/auth/login`, and `/health`) require a valid JWT bearer token. Every resource query is scoped automatically to the authenticated user's `organisation_id`. Monetary values serialize as fixed-scale decimal strings (e.g., `"240000.00"`) to preserve precision from MongoDB `Decimal128` / Python `Decimal`.
 

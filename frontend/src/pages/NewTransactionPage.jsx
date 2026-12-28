@@ -5,7 +5,7 @@ import ErrorBanner from '../components/common/ErrorBanner'
 import Field from '../components/common/Field'
 import { PRIMARY_BUTTON } from '../components/common/styles'
 import { useAuth } from '../context/AuthContext'
-import { TRANSACTION_TYPES } from '../format'
+import { toDecimalText, TRANSACTION_TYPES } from '../format'
 
 const NEW_BUYER = 'new'
 
@@ -53,7 +53,7 @@ export default function NewTransactionPage() {
           buyer_id: buyerId === NEW_BUYER ? await createBuyer(form) : buyerId,
           invoice_reference: form.get('invoice_reference').trim() || null,
           transaction_type: form.get('transaction_type'),
-          expected_amount: form.get('expected_amount').replace(/[,\s]/g, '') || null,
+          expected_amount: toDecimalText(form.get('expected_amount')) || null,
           notes: form.get('notes').trim() || null,
         },
       })

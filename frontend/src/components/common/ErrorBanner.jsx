@@ -5,8 +5,8 @@ export default function ErrorBanner({ error }) {
       <p>{error.message}</p>
       {error.fields?.length > 0 && (
         <ul className="mt-1 list-disc pl-5">
-          {error.fields.map((message) => (
-            <li key={message}>{message}</li>
+          {error.fields.map((message, index) => (
+            <li key={`${index}-${message}`}>{message}</li>
           ))}
         </ul>
       )}

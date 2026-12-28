@@ -6,7 +6,7 @@
 | **Document Type** | System Architecture Specification |
 | **Version** | 1.0 (MVP Baseline) |
 | **Status** | Draft for Technical Review |
-| **Primary Baseline** | [requirements.md](file:///c:/AIML/invoiceproof-ai/docs/product/requirements.md) · [user-workflow.md](file:///c:/AIML/invoiceproof-ai/docs/product/user-workflow.md) |
+| **Primary Baseline** | [requirements.md](../product/requirements.md) · [user-workflow.md](../product/user-workflow.md) |
 | **Frontend** | React.js + Vite + Tailwind CSS **[Confirmed]** |
 | **Backend** | Python 3.11 + FastAPI + Pydantic + JWT **[Confirmed]** |
 | **Database** | MongoDB **[Confirmed]** |
@@ -324,7 +324,7 @@ Implemented as a pure Python package (`backend/app/validation/`) using `decimal.
 ## 16. Database Integration
 
 - **Driver:** Async `Motor` or sync `PyMongo` (**[Proposed]** — `PyMongo` is simple and sufficient for MVP; `Motor` fits FastAPI async routes well).
-- **Schema Design:** Documented in full in [database-design.md](file:///c:/AIML/invoiceproof-ai/docs/technical/database-design.md).
+- **Schema Design:** Documented in full in [database-design.md](database-design.md).
 - **Monetary Precision:** Stored as MongoDB `Decimal128` (or clearly serialized decimal strings in JSON APIs) to eliminate floating-point rounding drift.
 - **Connection Management:** Initialized once on FastAPI lifespan startup and closed gracefully on shutdown.
 
@@ -346,7 +346,7 @@ Implemented as a pure Python package (`backend/app/validation/`) using `decimal.
 - **Protocol:** REST over HTTPS (HTTP in local dev only), prefixed at `/api/v1/`.
 - **Payload Formats:** `application/json` for standard CRUD/actions; `multipart/form-data` for file uploads; `application/pdf` / original MIME stream for secure downloads.
 - **CORS:** Restricted explicitly via `CORS_ORIGINS` environment variable (no wildcard `*` with credentials in production).
-- **Long-Running Tasks:** For MVP, single-document extraction may run synchronously (with clear loading state and timeouts) or via FastAPI `BackgroundTasks` polling `GET /documents/{id}/extraction-status` **[Proposed]**. Full contract documented in [api-design.md](file:///c:/AIML/invoiceproof-ai/docs/technical/api-design.md).
+- **Long-Running Tasks:** For MVP, single-document extraction may run synchronously (with clear loading state and timeouts) or via FastAPI `BackgroundTasks` polling `GET /documents/{id}/extraction-status` **[Proposed]**. Full contract documented in [api-design.md](api-design.md).
 
 ---
 

@@ -95,7 +95,7 @@ test('a new buyer is saved once, even when the transaction needs a second try', 
   open('/transactions/new')
   await screen.findByLabelText('Buyer name')
   type('Buyer name', 'ABC Industries')
-  type('Expected amount in ₹ (optional)', '2,40,000.00')
+  type('Expected amount in ₹ (optional)', '₹ 2,40,000.00')
   fireEvent.click(screen.getByRole('button', { name: 'Create transaction' }))
   await screen.findByRole('alert')
 
@@ -522,6 +522,8 @@ test('line items are edited, added and removed, then saved as one correction', a
   type('Row 1 description', 'Steel bolts M8')
   fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
   type('Row 2 description', 'Washers')
+  type('Row 2 quantity', '1,000')
+  type('Row 2 rate', '₹ 1.50')
   type('Row 2 amount', '₹ 1,500')
   fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
   fireEvent.click(screen.getByRole('button', { name: 'Remove row 3' }))
@@ -536,7 +538,7 @@ test('line items are edited, added and removed, then saved as one correction', a
         amount: '120000.00',
         page_number: 1,
       },
-      { description: 'Washers', quantity: null, rate: null, amount: '1500', page_number: null },
+      { description: 'Washers', quantity: '1000', rate: '1.50', amount: '1500', page_number: null },
     ],
     note: null,
     extraction_run_id: 'r1',

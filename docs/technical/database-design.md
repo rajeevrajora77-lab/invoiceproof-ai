@@ -7,7 +7,7 @@
 | **Version** | 1.0 (MVP Baseline) |
 | **Status** | Draft for Technical Review |
 | **Database** | MongoDB **[Confirmed]** |
-| **Primary Baseline** | [requirements.md](file:///c:/AIML/invoiceproof-ai/docs/product/requirements.md) · [architecture.md](file:///c:/AIML/invoiceproof-ai/docs/technical/architecture.md) |
+| **Primary Baseline** | [requirements.md](../product/requirements.md) · [architecture.md](architecture.md) |
 
 > **Core Storage Rules:** Every tenant-owned record carries `organisation_id` (`ObjectId`). All timestamps are UTC (`ISODate`). All monetary amounts use BSON `Decimal128` (never IEEE floating-point `double`) for deterministic financial precision. Original uploaded file bytes are stored **separately** in private file storage, referenced only by private `storage_key`.
 

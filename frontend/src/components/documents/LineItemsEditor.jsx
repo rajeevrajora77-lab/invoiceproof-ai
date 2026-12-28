@@ -38,8 +38,8 @@ export default function LineItemsEditor({ item, onReview, onDone }) {
     setError(null)
     const value = rows.map((row) => ({
       description: row.description,
-      quantity: row.quantity.trim() || null,
-      rate: row.rate.trim() || null,
+      quantity: row.quantity.trim().replace(/[\s,]/g, '') || null,
+      rate: toDecimalText(row.rate) || null,
       amount: toDecimalText(row.amount) || null,
       page_number: row.page_number,
     }))

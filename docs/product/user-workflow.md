@@ -6,7 +6,7 @@
 | **Document Type** | End-to-End User Workflow Specification |
 | **Version** | 1.0 (MVP Baseline) |
 | **Status** | Draft for Review |
-| **Primary Baseline** | [requirements.md](file:///c:/AIML/invoiceproof-ai/docs/product/requirements.md) (`FR-001`–`FR-064`) |
+| **Primary Baseline** | [requirements.md](requirements.md) (`FR-001`–`FR-064`) |
 | **Target Users** | Indian MSMEs (B2B Suppliers, Manufacturers, Distributors, Service Providers) |
 | **Approved Stack** | React + Vite + Tailwind CSS · Python 3.11 + FastAPI · MongoDB |
 
