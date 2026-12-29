@@ -30,6 +30,9 @@ const STATUSES = {
   under_review: ['Under review', 'bg-blue-100 text-blue-800'],
   resolved: ['Resolved', 'bg-green-100 text-green-800'],
   dismissed: ['Dismissed', 'bg-slate-200 text-slate-600'],
+  // Timeline date status
+  verified: ['Verified', 'bg-green-100 text-green-800'],
+  conflict: ['Date conflict', 'bg-red-100 text-red-800'],
 }
 
 export default function StatusBadge({ status }) {

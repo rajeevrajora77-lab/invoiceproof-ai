@@ -57,6 +57,11 @@ class TenantRepository:
         """Only for undoing an insert whose next step failed."""
         self._collection.delete_one({"_id": record_id, "organisation_id": organisation_id})
 
+    def delete_many(self, organisation_id: ObjectId, filters: dict[str, Any]) -> int:
+        """Delete matching records within one organisation. Returns the deleted count."""
+        result = self._collection.delete_many({**filters, "organisation_id": organisation_id})
+        return result.deleted_count
+
     def count_by(
         self, organisation_id: ObjectId, field: str, filters: dict[str, Any]
     ) -> dict[Any, int]:

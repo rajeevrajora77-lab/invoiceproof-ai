@@ -132,11 +132,28 @@ def start(
         "finished_at": None,
     }
     try:
+        # Re-check after claiming so an archive that won the race cannot leave the doc stuck.
+        transaction_service.get_editable(db, organisation_id, str(document["transaction_id"]))
         if document.get("extraction_run_id"):
             _close_interrupted_run(db, organisation_id, document["extraction_run_id"], now)
         run = _runs(db).insert(organisation_id, new_run)
         transaction_service.reopen_review(db, user, document["transaction_id"])
         _audit(db, user, "extraction_started", document)
+    except BusinessRuleError:
+        _documents(db).update(
+            organisation_id,
+            document["_id"],
+            {
+                "processing_status": getattr(
+                    document["processing_status"], "value", document["processing_status"]
+                ),
+                "processing_error": document.get("processing_error"),
+                "processing_started_at": document.get("processing_started_at"),
+                "extraction_run_id": document.get("extraction_run_id"),
+            },
+            only_if={"extraction_run_id": run_id},
+        )
+        raise
     except PyMongoError:
         # Nothing will run, so do not leave the document waiting for it.
         _finish(
@@ -317,6 +334,14 @@ def _save_fields(db: Database, run: dict, fields: list[CheckedField]) -> None:
                     "created_at": now,
                 },
             )
+    _fields(db).delete_many(
+        organisation_id,
+        {
+            "document_id": run["document_id"],
+            "field_name": {"$nin": [item.name for item in fields]},
+            "review_status": {"$nin": REVIEWED},
+        },
+    )
 
 
 def _to_bson(value: Any) -> Any:

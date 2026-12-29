@@ -8,7 +8,9 @@ import DocumentViewer from '../components/documents/DocumentViewer'
 import ExtractedFields from '../components/documents/ExtractedFields'
 import UploadForm from '../components/documents/UploadForm'
 import ExportButton from '../components/export/ExportButton'
+import CopilotSection from '../components/copilot/CopilotSection'
 import ChecksSection from '../components/matching/ChecksSection'
+import TimelineSection from '../components/timeline/TimelineSection'
 import { useAuth } from '../context/AuthContext'
 import { saveFile, temporaryUrl } from '../download'
 import { formatMoney, TRANSACTION_TYPES } from '../format'
@@ -22,6 +24,7 @@ export default function TransactionPage() {
   const [documents, setDocuments] = useState([])
   const [viewedId, setViewedId] = useState(null)
   const [page, setPage] = useState(null)
+  const [refreshCount, setRefreshCount] = useState(0)
   const [error, setError] = useState(null)
   const viewer = useRef(null)
 
@@ -34,6 +37,7 @@ export default function TransactionPage() {
         ])
         setTransaction(detail)
         setDocuments(files)
+        setRefreshCount((count) => count + 1)
         setError(null)
       } catch (failure) {
         if (signal?.aborted) return
@@ -193,6 +197,13 @@ export default function TransactionPage() {
             onChanged={() => load()}
             onShowPage={showPage}
           />
+          <TimelineSection
+            transactionId={transactionId}
+            currency={transaction.currency}
+            refreshKey={refreshCount}
+            onShowPage={showPage}
+          />
+          <CopilotSection transactionId={transactionId} />
         </>
       )}
     </>

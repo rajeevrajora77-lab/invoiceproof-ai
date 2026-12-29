@@ -118,6 +118,35 @@ def test_size_limit(acme, transaction, db):
 def test_body_without_a_declared_length_is_refused(client):
     response = client.post("/api/v1/auth/login", content=iter([b"{", b"}"]))
     assert response.status_code == 411
+    assert response.json()["error"]["code"] == "LENGTH_REQUIRED"
+
+
+def test_chunked_document_upload_returns_411(acme, transaction, db):
+    response = acme._client.post(
+        f"/api/v1/transactions/{transaction['id']}/documents",
+        headers={
+            **acme._headers,
+            "Transfer-Encoding": "chunked",
+        },
+        content=b"--boundary--",
+    )
+    assert response.status_code == 411
+    assert response.json()["error"]["code"] == "LENGTH_REQUIRED"
+    assert db.documents.count_documents({}) == 0
+
+
+@pytest.mark.parametrize("bad_length", ["abc", "-1", "10.5"])
+def test_invalid_content_length_header_is_refused(acme, transaction, bad_length):
+    response = acme._client.post(
+        f"/api/v1/transactions/{transaction['id']}/documents",
+        headers={
+            **acme._headers,
+            "Content-Length": bad_length,
+        },
+        content=b"",
+    )
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "FILE_TOO_LARGE"
 
 
 @pytest.mark.parametrize("content", [b"%PDF-1.7 cut off", make_pdf(encryption=4, user_pw="x")])

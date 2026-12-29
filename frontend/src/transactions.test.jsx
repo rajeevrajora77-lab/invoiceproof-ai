@@ -52,6 +52,7 @@ beforeEach(() => {
     'GET /transactions/t1/validation-summary': [200, NO_RUN],
     'GET /transactions/t1/discrepancies': [200, { items: [] }],
     'GET /transactions/t1/checklist': [200, CHECKLIST],
+    'GET /transactions/t1/timeline': [200, { transaction_id: 't1', events: [], undated_events: [] }],
   }
   vi.stubGlobal(
     'fetch',
@@ -792,4 +793,96 @@ test('the export warns about an unfinished review but stays possible', async () 
   open('/transactions/t1')
   expect(await screen.findByText(/The review is not finished/)).toBeTruthy()
   expect(screen.getByRole('button', { name: EXPORT }).disabled).toBe(true)
+})
+
+test('timeline renders dated and undated events', async () => {
+  routes['GET /transactions/t1/timeline'] = [
+    200,
+    {
+      transaction_id: 't1',
+      events: [
+        {
+          event_type: 'order',
+          event_date: '2026-11-20',
+          date_status: 'verified',
+          number: 'PO-55',
+          amount: null,
+          source_document_id: 'd1',
+          page_number: 1,
+        },
+      ],
+      undated_events: [
+        {
+          event_type: 'delivery',
+          event_date: null,
+          date_status: 'missing',
+          number: 'DC-88',
+          amount: null,
+          source_document_id: 'd2',
+          page_number: null,
+        },
+      ],
+    },
+  ]
+  open('/transactions/t1')
+  expect(await screen.findByText('2026-11-20')).toBeTruthy()
+  expect(screen.getByText('PO-55')).toBeTruthy()
+  expect(screen.getByText('Verified')).toBeTruthy()
+  expect(screen.getByText('Undated events')).toBeTruthy()
+  expect(screen.getByText(/DC-88/)).toBeTruthy()
+})
+
+test('message draft generates editable subject and body without auto-sending', async () => {
+  routes['POST /transactions/t1/copilot/draft'] = [
+    200,
+    {
+      draft_type: 'clarification',
+      subject: 'Clarification: INV-104',
+      body: 'Hello ABC Industries team, please confirm quantity.',
+      requires_human_approval: true,
+      auto_sent: false,
+      notice: 'Draft only. Review carefully before copying and sending externally.',
+    },
+  ]
+  open('/transactions/t1')
+  fireEvent.click(await screen.findByRole('button', { name: 'Generate draft' }))
+  expect(await screen.findByText(/Draft only\. Review carefully/)).toBeTruthy()
+  expect(screen.getByLabelText('Subject').value).toBe('Clarification: INV-104')
+  expect(screen.getByLabelText('Body').value).toBe(
+    'Hello ABC Industries team, please confirm quantity.',
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Copy message' }))
+  expect(
+    await screen.findByText('Could not copy automatically. Select the text and copy manually.'),
+  ).toBeTruthy()
+})
+
+test('timeline refreshes after confirming a field even if transaction updated_at is unchanged', async () => {
+  const timelineEvent = (dateStatus) => ({
+    transaction_id: 't1',
+    events: [
+      {
+        event_type: 'invoice',
+        event_date: '2026-12-05',
+        date_status: dateStatus,
+        number: 'INV-104',
+        amount: null,
+        source_document_id: 'd1',
+        page_number: 1,
+      },
+    ],
+    undated_events: [],
+  })
+  routes['GET /transactions/t1/timeline'] = [200, timelineEvent('unverified')]
+  routes['POST /extracted-fields/invoice_number/confirm'] = [
+    200,
+    { ...REVIEW_FIELDS[0], review_status: 'confirmed', ...reviewed },
+  ]
+  await openReview()
+  const timeline = screen.getByRole('region', { name: 'Timeline' })
+  expect(await within(timeline).findByText('Not reviewed')).toBeTruthy()
+
+  routes['GET /transactions/t1/timeline'] = [200, timelineEvent('verified')]
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm Invoice number' }))
+  expect(await within(timeline).findByText('Verified')).toBeTruthy()
 })

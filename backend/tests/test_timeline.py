@@ -1,5 +1,8 @@
 """The rules of the timeline (FR-053 to FR-056)."""
 
+from bson import ObjectId
+
+from app.db.repository import utc_now
 from app.services import timeline_service
 
 
@@ -99,3 +102,68 @@ def test_the_same_file_twice_is_one_event_and_a_contract_is_none():
     result = timeline_service.build(documents, fields, [])
     assert [event["source_document_id"] for event in result["events"]] == ["pay"]
     assert result["undated_events"] == []
+
+
+def test_timeline_api_returns_events_and_enforces_tenant_isolation(acme, rival, db):
+    buyer = acme.new_buyer()
+    transaction = acme.new_transaction(buyer["id"], invoice_reference="INV-201")
+    empty = acme.get(f"/transactions/{transaction['id']}/timeline")
+    assert empty.status_code == 200
+    assert empty.json() == {
+        "transaction_id": transaction["id"],
+        "events": [],
+        "undated_events": [],
+    }
+
+    doc = acme.upload(transaction["id"], "po.pdf", b"%PDF-1.7 test", category="purchase_order")
+    doc_id = doc.json()["id"]
+    org_id = ObjectId(transaction["organisation_id"])
+    tx_id = ObjectId(transaction["id"])
+    doc_oid = ObjectId(doc_id)
+    run_id = ObjectId()
+    now = utc_now()
+    db.documents.update_one(
+        {"_id": doc_oid},
+        {"$set": {"processing_status": "completed", "extracted_category": "purchase_order"}},
+    )
+    db.extracted_fields.insert_many(
+        [
+            {
+                "organisation_id": org_id,
+                "transaction_id": tx_id,
+                "document_id": doc_oid,
+                "field_name": "document_date",
+                "extracted_value": "2026-11-20",
+                "override_value": None,
+                "review_status": "confirmed",
+                "page_number": 1,
+                "extraction_run_id": run_id,
+                "updated_at": now,
+            },
+            {
+                "organisation_id": org_id,
+                "transaction_id": tx_id,
+                "document_id": doc_oid,
+                "field_name": "po_number",
+                "extracted_value": "PO-99",
+                "override_value": None,
+                "review_status": "unverified",
+                "page_number": 1,
+                "extraction_run_id": run_id,
+                "updated_at": now,
+            },
+        ]
+    )
+
+    response = acme.get(f"/transactions/{transaction['id']}/timeline")
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["events"]) == 1
+    assert body["events"][0]["event_type"] == "order"
+    assert body["events"][0]["event_date"] == "2026-11-20"
+    assert body["events"][0]["date_status"] == "verified"
+    assert body["events"][0]["number"] == "PO-99"
+    assert body["events"][0]["source_document_id"] == doc_id
+    assert body["events"][0]["page_number"] == 1
+
+    assert rival.get(f"/transactions/{transaction['id']}/timeline").status_code == 404

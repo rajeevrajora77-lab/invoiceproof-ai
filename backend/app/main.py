@@ -11,6 +11,7 @@ from app.ai.provider import create_provider
 from app.api.v1 import (
     auth,
     buyers,
+    copilot,
     discrepancies,
     documents,
     evidence_pack,
@@ -18,6 +19,7 @@ from app.api.v1 import (
     extraction,
     health,
     matching,
+    timeline,
     transactions,
 )
 from app.core.config import Settings, get_settings
@@ -68,6 +70,8 @@ def create_app(settings: Settings | None = None, client: MongoClient | None = No
         extracted_fields,
         matching,
         discrepancies,
+        timeline,
+        copilot,
         evidence_pack,
     ):
         api.include_router(module.router)
