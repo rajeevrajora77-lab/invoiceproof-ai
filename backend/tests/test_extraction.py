@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 import pymupdf
 import pytest
-from bson import Decimal128
+from bson import Decimal128, ObjectId
 from pymongo.errors import AutoReconnect
 
 from app.ai.provider import AIUnavailableError, ChatCompletionsProvider
@@ -289,6 +289,127 @@ def test_extracting_again_keeps_reviewed_fields(acme, ai, transaction, db):
     assert fields["buyer_name"]["extracted_value"] == "ABC Industries"
     assert fields["buyer_name"]["effective_value"] == "ABC Industries Ltd"
     assert fields["seller_name"]["extracted_value"] is None
+
+
+def test_reextract_deletes_stale_unreviewed_fields_and_keeps_reviewed_ones(
+    acme, ai, transaction, db
+):
+    document_id = add(acme, transaction)
+    extract(acme, document_id)
+    doc_oid = ObjectId(document_id)
+    org_oid = ObjectId(transaction["organisation_id"])
+    tx_oid = ObjectId(transaction["id"])
+    reviewer_id = ObjectId(acme.session["user"]["id"])
+    reviewed_at = utc_now()
+    other_org_id = ObjectId()
+    other_doc_id = ObjectId()
+
+    base = {
+        "organisation_id": org_oid,
+        "transaction_id": tx_oid,
+        "document_id": doc_oid,
+        "value_type": "string",
+        "source_text": "old",
+        "page_number": 1,
+        "extraction_method": "llm",
+        "confidence_score": 0.5,
+        "review_reasons": [],
+        "extraction_run_id": ObjectId(),
+        "override_value": None,
+        "reviewed_by": None,
+        "reviewed_at": None,
+        "created_at": reviewed_at,
+        "updated_at": reviewed_at,
+    }
+    db.extracted_fields.insert_many(
+        [
+            {
+                **base,
+                "field_name": "stale_unverified",
+                "extracted_value": "u",
+                "review_status": "unverified",
+            },
+            {
+                **base,
+                "field_name": "stale_needs_review",
+                "extracted_value": "n",
+                "review_status": "needs_review",
+            },
+            {
+                **base,
+                "field_name": "stale_confirmed",
+                "extracted_value": "c",
+                "review_status": "confirmed",
+                "reviewed_by": reviewer_id,
+                "reviewed_at": reviewed_at,
+            },
+            {
+                **base,
+                "field_name": "stale_corrected",
+                "extracted_value": "orig",
+                "override_value": "fixed",
+                "review_status": "corrected",
+                "reviewed_by": reviewer_id,
+                "reviewed_at": reviewed_at,
+            },
+            {
+                **base,
+                "organisation_id": other_org_id,
+                "document_id": other_doc_id,
+                "field_name": "stale_other_org",
+                "extracted_value": "keep",
+                "review_status": "unverified",
+            },
+        ]
+    )
+
+    extract(acme, document_id, force_reextract=True)
+
+    remaining = {
+        item["field_name"]: item
+        for item in db.extracted_fields.find({"document_id": doc_oid, "organisation_id": org_oid})
+    }
+    assert "stale_unverified" not in remaining
+    assert "stale_needs_review" not in remaining
+    assert remaining["stale_confirmed"]["review_status"] == "confirmed"
+    assert remaining["stale_confirmed"]["reviewed_by"] == reviewer_id
+    assert remaining["stale_confirmed"]["reviewed_at"] == reviewed_at
+    assert remaining["stale_corrected"]["review_status"] == "corrected"
+    assert remaining["stale_corrected"]["override_value"] == "fixed"
+    assert remaining["stale_corrected"]["reviewed_by"] == reviewer_id
+    assert (
+        db.extracted_fields.count_documents(
+            {"organisation_id": other_org_id, "document_id": other_doc_id}
+        )
+        == 1
+    )
+
+
+def test_start_extraction_handles_concurrent_archive(acme, ai, transaction, monkeypatch, db):
+    document_id = add(acme, transaction)
+    original_get_editable = extraction_service.transaction_service.get_editable
+    calls = 0
+
+    def archive_between_checks(db_arg, org_id, tx_id):
+        nonlocal calls
+        calls += 1
+        result = original_get_editable(db_arg, org_id, tx_id)
+        if calls == 2:
+            db_arg.transactions.update_one(
+                {"_id": ObjectId(tx_id)}, {"$set": {"status": "archived"}}
+            )
+            return original_get_editable(db_arg, org_id, tx_id)
+        return result
+
+    monkeypatch.setattr(
+        extraction_service.transaction_service, "get_editable", archive_between_checks
+    )
+    response = acme.post(f"/documents/{document_id}/extract")
+    assert (response.status_code, error_code(response)) == (400, "TRANSACTION_ARCHIVED")
+    assert db.extraction_runs.count_documents({}) == 0
+    stored = db.documents.find_one({"_id": ObjectId(document_id)})
+    assert stored["processing_status"] == "uploaded"
+    assert stored.get("extraction_run_id") is None
 
 
 def test_only_one_attempt_runs_at_a_time(acme, ai, transaction, db):

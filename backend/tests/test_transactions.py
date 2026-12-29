@@ -1,5 +1,9 @@
+from datetime import timedelta
+
 import pytest
 from bson import Decimal128, ObjectId
+
+from app.db.repository import utc_now
 
 
 @pytest.fixture
@@ -148,3 +152,30 @@ def test_other_organisation_cannot_reach_a_transaction(acme, rival, buyer):
         assert response.json()["error"]["code"] == "TRANSACTION_NOT_FOUND"
     assert rival.get("/transactions").json()["total"] == 0
     assert acme.get(path).json()["status"] == "draft"
+
+
+def test_archive_blocked_while_extraction_in_progress(acme, buyer, db):
+    transaction = acme.new_transaction(buyer["id"])
+    acme.upload(transaction["id"], "bill.csv", b"item,qty\nbolt,5\n", category="invoice")
+    db.documents.update_one(
+        {"transaction_id": ObjectId(transaction["id"])},
+        {"$set": {"processing_status": "processing", "processing_started_at": utc_now()}},
+    )
+    response = acme.post(f"/transactions/{transaction['id']}/archive")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "EXTRACTION_IN_PROGRESS"
+    assert acme.get(f"/transactions/{transaction['id']}").json()["status"] == "draft"
+    assert db.audit_logs.count_documents({"action_type": "transaction_archived"}) == 0
+
+
+@pytest.mark.parametrize("started_at", [utc_now() - timedelta(minutes=6), None])
+def test_archive_allowed_when_extraction_is_stale_or_missing_timestamp(acme, buyer, db, started_at):
+    transaction = acme.new_transaction(buyer["id"])
+    acme.upload(transaction["id"], "bill.csv", b"item,qty\nbolt,5\n", category="invoice")
+    db.documents.update_one(
+        {"transaction_id": ObjectId(transaction["id"])},
+        {"$set": {"processing_status": "processing", "processing_started_at": started_at}},
+    )
+    response = acme.post(f"/transactions/{transaction['id']}/archive")
+    assert response.status_code == 200
+    assert response.json()["status"] == "archived"

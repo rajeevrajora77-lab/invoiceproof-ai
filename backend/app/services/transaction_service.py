@@ -4,8 +4,9 @@ from typing import Any
 from bson import Decimal128, ObjectId
 from pymongo.database import Database
 
-from app.core.errors import BusinessRuleError, NotFoundError
+from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
 from app.db.repository import TenantRepository, utc_now
+from app.schemas.extraction import ProcessingStatus
 from app.schemas.transaction import (
     TransactionCreate,
     TransactionStatus,
@@ -217,15 +218,34 @@ def apply_discrepancies(
 
 def archive(db: Database, user: dict, transaction_id: str) -> dict:
     """Archive without deleting anything. Archiving twice changes nothing."""
-    current = get(db, user["organisation_id"], transaction_id)
+    organisation_id = user["organisation_id"]
+    current = get(db, organisation_id, transaction_id)
+    if current["status"] == ARCHIVED:
+        return current
+    # Imported here because document_service imports this module at the top level.
+    from app.services.document_service import STALE_AFTER
+
+    in_progress = TenantRepository(db, "documents").find_one(
+        organisation_id,
+        {
+            "transaction_id": current["_id"],
+            "processing_status": ProcessingStatus.PROCESSING.value,
+            "processing_started_at": {"$gte": utc_now() - STALE_AFTER},
+        },
+    )
+    if in_progress is not None:
+        raise ConflictError(
+            "EXTRACTION_IN_PROGRESS",
+            "A document is still being extracted. Archive the transaction when that has finished.",
+        )
     updated = _transactions(db).update(
-        user["organisation_id"],
+        organisation_id,
         current["_id"],
         {"status": ARCHIVED, "updated_at": utc_now()},
         only_if={"status": {"$ne": ARCHIVED}},
     )
     if updated is None:
-        return get(db, user["organisation_id"], transaction_id)
+        return get(db, organisation_id, transaction_id)
     _audit(
         db,
         user,
