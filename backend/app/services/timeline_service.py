@@ -5,10 +5,20 @@ A date is never guessed. An event without one goes to the undated list.
 
 from typing import Any
 
+from bson import ObjectId
+from pymongo.database import Database
+
 from app.schemas.document import DocumentCategory
 from app.schemas.extraction import ReviewStatus
 from app.schemas.matching import DiscrepancyType
-from app.services import checklist_service, matching_service, review_service
+from app.services import (
+    checklist_service,
+    discrepancy_service,
+    match_inputs,
+    matching_service,
+    review_service,
+    transaction_service,
+)
 
 # Events of the same day are shown in this order.
 EVENT_TYPES = ("order", "dispatch", "delivery", "invoice", "due", "acceptance", "payment")
@@ -54,6 +64,19 @@ def build(documents: list[dict], fields: dict[Any, list[dict]], discrepancies: l
     return {
         "events": [event for event in events if event["event_date"]],
         "undated_events": [event for event in events if not event["event_date"]],
+    }
+
+
+def get_for_transaction(db: Database, organisation_id: ObjectId, transaction_id: str) -> dict:
+    """Load the transaction, its documents, fields and discrepancies, and build its timeline."""
+    transaction = transaction_service.get(db, organisation_id, transaction_id)
+    inputs = match_inputs.read(db, organisation_id, transaction)
+    discrepancies = discrepancy_service.list_for_transaction(
+        db, organisation_id, str(transaction["_id"]), None, None
+    )["items"]
+    return {
+        "transaction_id": transaction["_id"],
+        **build(inputs.documents, inputs.fields, discrepancies),
     }
 
 

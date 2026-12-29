@@ -107,6 +107,8 @@ ORDERED = [("Steel bolts M8", "100", "1,000.00", "1,00,000.00")]
 ORDER_TOTALS = _totals("1,00,000.00", "9,000.00", "1,18,000.00")
 OVERBILLED = [("Steel bolts M8", "120", "1,000.00", "1,20,000.00")]
 OVERBILLED_TOTALS = _totals("1,20,000.00", "10,800.00", "1,41,600.00")
+HIGHER_RATE = [("Steel bolts M8", "100", "1,100.00", "1,10,000.00")]
+HIGHER_RATE_TOTALS = _totals("1,10,000.00", "9,900.00", "1,29,800.00")
 
 AGREED = {
     "purchase-order.pdf": purchase_order(ORDERED, ORDER_TOTALS),
@@ -131,6 +133,18 @@ PACKS = {
     "4-unmatched-payment": {
         **AGREED,
         "payment-proof.pdf": payment("1,18,000.00", "INV-140", "ABCDN52026121600", "16-12-2026"),
+    },
+    # Required delivery challan is missing.
+    "5-missing-challan": {
+        "purchase-order.pdf": purchase_order(ORDERED, ORDER_TOTALS),
+        "invoice.pdf": invoice(ORDERED, ORDER_TOTALS),
+    },
+    # Invoice bills at a higher unit price (1,100 vs 1,000) and payment exceeds invoice total.
+    "6-rate-mismatch-and-overpayment": {
+        "purchase-order.pdf": purchase_order(ORDERED, ORDER_TOTALS),
+        "invoice.pdf": invoice(HIGHER_RATE, HIGHER_RATE_TOTALS),
+        "delivery-challan.pdf": challan([("Steel bolts M8", "100")]),
+        "payment-proof.pdf": payment("1,35,000.00", "INV-104", "ABCDN52026121700", "17-12-2026"),
     },
 }
 
